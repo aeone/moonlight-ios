@@ -12,6 +12,10 @@
 #import "StreamManager.h"
 #import "ControllerSupport.h"
 #import "DataManager.h"
+#if !TARGET_OS_TV
+#import "LaptopKeyboardView.h"
+#import "TrackpadView.h"
+#endif
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -54,6 +58,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIScrollView *_scrollView;
     BOOL _userIsInteracting;
     CGSize _keyboardSize;
+#if !TARGET_OS_TV
+    BOOL _laptopMode;
+    LaptopKeyboardView *_laptopKeyboard;
+    TrackpadView *_trackpad;
+    UIButton *_laptopButton;
+#endif
     
 #if !TARGET_OS_TV
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
@@ -229,7 +239,15 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // Our view can change size mid-stream (rotation, iPad multitasking, or
     // folding and unfolding a foldable like iPhone Duo), so keep the stream
     // filling it. The StreamView will adapt the video and on-screen controls.
-    CGRect bounds = self.view.bounds;
+    CGRect fullBounds = self.view.bounds;
+    CGRect bounds = fullBounds;
+#if !TARGET_OS_TV
+    [self layoutLaptopViewInBounds:fullBounds];
+    if (_laptopMode) {
+        // Full stream on the top half; keyboard and trackpad take the rest
+        bounds = CGRectMake(0, 0, fullBounds.size.width, floor(fullBounds.size.height / 2));
+    }
+#endif
     if (_scrollView != nil) {
         if (!CGRectEqualToRect(_scrollView.frame, bounds)) {
             [_scrollView setZoomScale:1.0f animated:NO];
@@ -249,6 +267,58 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _overlayView.center = CGPointMake(bounds.size.width / 2, _overlayView.frame.size.height / 2);
     }
 }
+
+#if !TARGET_OS_TV
+// Half-folded laptop view: stream on top, keyboard + trackpad below.
+// Entered with the toggle button for now (posture detection comes later).
+- (void)layoutLaptopViewInBounds:(CGRect)full {
+    if (_laptopButton == nil) {
+        _laptopButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_laptopButton setTitle:@"⌨︎" forState:UIControlStateNormal];
+        _laptopButton.titleLabel.font = [UIFont systemFontOfSize:20];
+        _laptopButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        _laptopButton.tintColor = [UIColor whiteColor];
+        _laptopButton.layer.cornerRadius = 16;
+        [_laptopButton addTarget:self action:@selector(toggleLaptopMode) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:_laptopButton];
+    }
+    _laptopButton.frame = CGRectMake(full.size.width - 44 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
+    [self.view bringSubviewToFront:_laptopButton];
+
+    if (!_laptopMode) {
+        return;
+    }
+    CGFloat top = floor(full.size.height / 2);
+    CGFloat bottomH = full.size.height - top - self.view.safeAreaInsets.bottom;
+    CGFloat w = full.size.width;
+    // Keyboard on the left, trackpad on the right when there is room; else trackpad under
+    CGFloat trackW = w >= 700 ? floor(w * 0.28) : w;
+    BOOL side = w >= 700;
+    CGFloat kbW = side ? w - trackW : w;
+    CGFloat kbH = side ? bottomH : floor(bottomH * 0.72);
+    _laptopKeyboard.frame = CGRectMake(0, top, kbW, kbH);
+    _trackpad.frame = side ? CGRectMake(kbW + 4, top + 3, trackW - 7, bottomH - 6)
+                           : CGRectMake(4, top + kbH + 3, w - 8, bottomH - kbH - 6);
+}
+
+- (void)toggleLaptopMode {
+    _laptopMode = !_laptopMode;
+    if (_laptopMode) {
+        _laptopKeyboard = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
+        _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
+        [self.view addSubview:_laptopKeyboard];
+        [self.view addSubview:_trackpad];
+    }
+    else {
+        [_laptopKeyboard releaseAllKeys];
+        [_laptopKeyboard removeFromSuperview];
+        [_trackpad removeFromSuperview];
+        _laptopKeyboard = nil;
+        _trackpad = nil;
+    }
+    [self.view setNeedsLayout];
+}
+#endif
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
     return _streamView;
