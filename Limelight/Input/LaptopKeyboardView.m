@@ -1,0 +1,135 @@
+//  LaptopKeyboardView.m
+
+#import "LaptopKeyboardView.h"
+#import "Limelight.h"
+
+// A key: label, Windows virtual-key code, relative width, modifier flag (0 if none)
+typedef struct { const char *label; short vk; CGFloat width; char modifier; } KeyDef;
+
+#define K(l, vk) { l, vk, 1.0, 0 }
+#define KW(l, vk, w) { l, vk, w, 0 }
+#define MOD(l, vk, w, m) { l, vk, w, m }
+#define ROW_END { NULL, 0, 0, 0 }
+
+static const KeyDef row0[] = { KW("esc",0x1B,1.4), K("F1",0x70),K("F2",0x71),K("F3",0x72),K("F4",0x73),K("F5",0x74),K("F6",0x75),K("F7",0x76),K("F8",0x77),K("F9",0x78),K("F10",0x79),K("F11",0x7A),K("F12",0x7B),KW("del",0x2E,1.4), ROW_END };
+static const KeyDef row1[] = { K("`",0xC0),K("1",0x31),K("2",0x32),K("3",0x33),K("4",0x34),K("5",0x35),K("6",0x36),K("7",0x37),K("8",0x38),K("9",0x39),K("0",0x30),K("-",0xBD),K("=",0xBB),KW("⌫",0x08,1.6), ROW_END };
+static const KeyDef row2[] = { KW("tab",0x09,1.5),K("q",0x51),K("w",0x57),K("e",0x45),K("r",0x52),K("t",0x54),K("y",0x59),K("u",0x55),K("i",0x49),K("o",0x4F),K("p",0x50),K("[",0xDB),K("]",0xDD),KW("\\",0xDC,1.1), ROW_END };
+static const KeyDef row3[] = { KW("caps",0x14,1.8),K("a",0x41),K("s",0x53),K("d",0x44),K("f",0x46),K("g",0x47),K("h",0x48),K("j",0x4A),K("k",0x4B),K("l",0x4C),K(";",0xBA),K("'",0xDE),KW("return",0x0D,2.0), ROW_END };
+static const KeyDef row4[] = { MOD("shift",0xA0,2.3,0x01),K("z",0x5A),K("x",0x58),K("c",0x43),K("v",0x56),K("b",0x42),K("n",0x4E),K("m",0x4D),K(",",0xBC),K(".",0xBE),K("/",0xBF),MOD("shift",0xA1,2.3,0x01), ROW_END };
+static const KeyDef row5[] = { MOD("ctrl",0xA2,1.3,0x02),MOD("win",0x5B,1.3,0x08),MOD("alt",0xA4,1.3,0x04),KW("space",0x20,5.6),MOD("alt",0xA5,1.3,0x04),K("←",0x25),K("↑",0x26),K("↓",0x28),K("→",0x27), ROW_END };
+static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
+#define ROW_COUNT 6
+
+@implementation LaptopKeyboardView {
+    NSMutableArray<UIButton *> *_buttons;
+    NSMutableDictionary<NSNumber *, NSValue *> *_defs;   // tag -> KeyDef*
+    NSMutableSet<NSNumber *> *_heldModifierTags;         // latched modifiers
+    NSMutableSet<NSNumber *> *_downTags;                 // normal keys currently down
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    _buttons = [NSMutableArray array];
+    _defs = [NSMutableDictionary dictionary];
+    _heldModifierTags = [NSMutableSet set];
+    _downTags = [NSMutableSet set];
+    self.multipleTouchEnabled = YES;
+    self.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1.0];
+    NSInteger tag = 1;
+    for (int r = 0; r < ROW_COUNT; r++) {
+        for (const KeyDef *k = rows[r]; k->label != NULL; k++, tag++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            b.tag = tag;
+            [b setTitle:[NSString stringWithUTF8String:k->label] forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+            b.titleLabel.adjustsFontSizeToFitWidth = YES;
+            b.backgroundColor = k->modifier ? [UIColor colorWithWhite:0.28 alpha:1] : [UIColor colorWithWhite:0.22 alpha:1];
+            b.layer.cornerRadius = 5;
+            [b addTarget:self action:@selector(keyDown:) forControlEvents:UIControlEventTouchDown];
+            [b addTarget:self action:@selector(keyUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+            [self addSubview:b];
+            [_buttons addObject:b];
+            _defs[@(tag)] = [NSValue valueWithPointer:k];
+        }
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    const CGFloat gap = 3;
+    CGFloat rowH = (self.bounds.size.height - gap * (ROW_COUNT + 1)) / ROW_COUNT;
+    NSInteger tag = 1;
+    for (int r = 0; r < ROW_COUNT; r++) {
+        CGFloat total = 0; int n = 0;
+        for (const KeyDef *k = rows[r]; k->label != NULL; k++) { total += k->width; n++; }
+        CGFloat unit = (self.bounds.size.width - gap * (n + 1)) / total;
+        CGFloat x = gap;
+        for (const KeyDef *k = rows[r]; k->label != NULL; k++, tag++) {
+            CGFloat w = unit * k->width;
+            [self viewWithTag:tag].frame = CGRectMake(x, gap + r * (rowH + gap), w, rowH);
+            x += w + gap;
+        }
+    }
+}
+
+- (const KeyDef *)defForButton:(UIButton *)b { return [_defs[@(b.tag)] pointerValue]; }
+
+- (char)activeModifierFlags {
+    char flags = 0;
+    for (NSNumber *t in _heldModifierTags) flags |= [self defForButton:(UIButton *)[self viewWithTag:t.integerValue]]->modifier;
+    return flags;
+}
+
+- (void)keyDown:(UIButton *)b {
+    const KeyDef *k = [self defForButton:b];
+    if (k->modifier) {
+        // Modifiers latch: tap to hold, tap again to release
+        NSNumber *t = @(b.tag);
+        if ([_heldModifierTags containsObject:t]) {
+            [_heldModifierTags removeObject:t];
+            LiSendKeyboardEvent(k->vk, KEY_ACTION_UP, [self activeModifierFlags]);
+            b.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
+        } else {
+            [_heldModifierTags addObject:t];
+            LiSendKeyboardEvent(k->vk, KEY_ACTION_DOWN, [self activeModifierFlags]);
+            b.backgroundColor = [UIColor systemBlueColor];
+        }
+        return;
+    }
+    [_downTags addObject:@(b.tag)];
+    b.backgroundColor = [UIColor colorWithWhite:0.45 alpha:1];
+    LiSendKeyboardEvent(k->vk, KEY_ACTION_DOWN, [self activeModifierFlags]);
+}
+
+- (void)keyUp:(UIButton *)b {
+    const KeyDef *k = [self defForButton:b];
+    if (k->modifier) return;
+    if (![_downTags containsObject:@(b.tag)]) return;
+    [_downTags removeObject:@(b.tag)];
+    b.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    LiSendKeyboardEvent(k->vk, KEY_ACTION_UP, [self activeModifierFlags]);
+    // Latched modifiers apply to one key, like sticky keys, then release
+    for (NSNumber *t in [_heldModifierTags copy]) {
+        UIButton *mb = (UIButton *)[self viewWithTag:t.integerValue];
+        const KeyDef *mk = [self defForButton:mb];
+        [_heldModifierTags removeObject:t];
+        LiSendKeyboardEvent(mk->vk, KEY_ACTION_UP, [self activeModifierFlags]);
+        mb.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
+    }
+}
+
+- (void)releaseAllKeys {
+    for (NSNumber *t in [_downTags copy]) {
+        LiSendKeyboardEvent([self defForButton:(UIButton *)[self viewWithTag:t.integerValue]]->vk, KEY_ACTION_UP, 0);
+    }
+    [_downTags removeAllObjects];
+    for (NSNumber *t in [_heldModifierTags copy]) {
+        UIButton *mb = (UIButton *)[self viewWithTag:t.integerValue];
+        LiSendKeyboardEvent([self defForButton:mb]->vk, KEY_ACTION_UP, 0);
+        mb.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
+    }
+    [_heldModifierTags removeAllObjects];
+}
+
+@end

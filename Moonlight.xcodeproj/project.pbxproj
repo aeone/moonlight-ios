@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1C200030000000000000000 /* LaptopKeyboardView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200020000000000000000 /* LaptopKeyboardView.m */; };
+		A1C200060000000000000000 /* TrackpadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200050000000000000000 /* TrackpadView.m */; };
 		693B3A9B218638CD00982F7B /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 693B3A9A218638CD00982F7B /* Settings.bundle */; };
 		98181BE92791277400E43572 /* libSDL2.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98181BE82791275D00E43572 /* libSDL2.a */; };
 		98181BEB2791278F00E43572 /* libSDL2.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98181BEA2791278300E43572 /* libSDL2.a */; };
@@ -171,6 +173,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A1C200010000000000000000 /* LaptopKeyboardView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LaptopKeyboardView.h; sourceTree = "<group>"; };
+		A1C200020000000000000000 /* LaptopKeyboardView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LaptopKeyboardView.m; sourceTree = "<group>"; };
+		A1C200040000000000000000 /* TrackpadView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TrackpadView.h; sourceTree = "<group>"; };
+		A1C200050000000000000000 /* TrackpadView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TrackpadView.m; sourceTree = "<group>"; };
 		566E9D2B2770B23A00EF7BFE /* Moonlight v1.7.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Moonlight v1.7.xcdatamodel"; sourceTree = "<group>"; };
 		693B3A9A218638CD00982F7B /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		9803CCAB254F9EAF00EE185E /* ConnectionCallbacks.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ConnectionCallbacks.h; sourceTree = "<group>"; };
@@ -520,6 +526,10 @@
 				9827E7A22514366900F25707 /* HapticContext.m */,
 				9827E7A7251436EA00F25707 /* HapticContext.h */,
 				9819CC12254F107A008A7C8E /* RelativeTouchHandler.h */,
+				A1C200010000000000000000 /* LaptopKeyboardView.h */,
+				A1C200020000000000000000 /* LaptopKeyboardView.m */,
+				A1C200040000000000000000 /* TrackpadView.h */,
+				A1C200050000000000000000 /* TrackpadView.m */,
 				9819CC13254F107A008A7C8E /* RelativeTouchHandler.m */,
 				9819CC20254F180F008A7C8E /* AbsoluteTouchHandler.h */,
 				9819CC21254F180F008A7C8E /* AbsoluteTouchHandler.m */,
@@ -894,6 +904,8 @@
 				FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */,
 				9819CC22254F180F008A7C8E /* AbsoluteTouchHandler.m in Sources */,
 				9819CC14254F107A008A7C8E /* RelativeTouchHandler.m in Sources */,
+				A1C200030000000000000000 /* LaptopKeyboardView.m in Sources */,
+				A1C200060000000000000000 /* TrackpadView.m in Sources */,
 				FB1A674D2131E65900507771 /* KeyboardSupport.m in Sources */,
 				FB89463219F646E200339C8A /* VideoDecoderRenderer.m in Sources */,
 				FB290D0419B2C406004C83CF /* AppDelegate.m in Sources */,
