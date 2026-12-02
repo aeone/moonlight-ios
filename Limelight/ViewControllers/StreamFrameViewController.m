@@ -294,6 +294,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _laptopButton.layer.cornerRadius = 16;
         [_laptopButton addTarget:self action:@selector(toggleLaptopMode) forControlEvents:UIControlEventTouchUpInside];
         [self.view addSubview:_laptopButton];
+#if defined(__IPHONE_27_1)
+        if (@available(iOS 27.1, *)) {
+            [self observeHinge];
+        }
+#endif
     }
     _laptopButton.frame = CGRectMake(full.size.width - 44 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_laptopButton];
@@ -315,7 +320,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 - (void)toggleLaptopMode {
-    _laptopMode = !_laptopMode;
+    [self setLaptopMode:!_laptopMode];
+}
+
+- (void)setLaptopMode:(BOOL)on {
+    if (on == _laptopMode) {
+        return;
+    }
+    _laptopMode = on;
     if (_laptopMode) {
         _laptopKeyboard = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
         _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
@@ -331,6 +343,23 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }
     [self.view setNeedsLayout];
 }
+
+#if defined(__IPHONE_27_1)
+// Half-folded (hinge partially open) turns the laptop view on; fully open or
+// closed turns it off. The button still works as a manual override until the
+// next hinge change.
+- (void)observeHinge API_AVAILABLE(ios(27.1)) {
+    __weak typeof(self) weakSelf = self;
+    UIHingeInteraction *hingeInteraction = [[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
+        UIHinge *hinge = update.hinge;
+        if (hinge == nil) {
+            return;
+        }
+        [weakSelf setLaptopMode:hinge.status == UIHingeStatusPartiallyOpen];
+    }];
+    [self.view addInteraction:hingeInteraction];
+}
+#endif
 #endif
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
