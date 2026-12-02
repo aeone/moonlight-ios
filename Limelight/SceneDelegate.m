@@ -28,7 +28,9 @@
         StreamFrameViewController *vc = [[StreamFrameViewController alloc] init];
         vc.streamConfig = [[StreamConfiguration alloc] init];
         _previewWindow.rootViewController = vc;
-        [_previewWindow makeKeyAndVisible];
+        _previewWindow.windowLevel = UIWindowLevelNormal + 1;
+        _previewWindow.hidden = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self->_previewWindow makeKeyAndVisible]; });
     }
 #endif
     // Handle being launched from a home screen quick action
