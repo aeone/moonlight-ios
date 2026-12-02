@@ -173,11 +173,24 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _tipLabel.textAlignment = NSTextAlignmentCenter;
     _tipLabel.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height * 0.9);
     
+#if DEBUG && !TARGET_OS_TV
+    // Simulator preview of the laptop layout without a host: launch with -laptopPreview
+    BOOL laptopPreview = [[NSProcessInfo processInfo].arguments containsObject:@"-laptopPreview"];
+    if (laptopPreview) {
+        [_spinner stopAnimating];
+        _stageLabel.text = @"(laptop view preview: no stream)";
+        [_stageLabel sizeToFit];
+        [self toggleLaptopMode];
+    }
+    else
+#endif
+    {
     _streamMan = [[StreamManager alloc] initWithConfig:self.streamConfig
                                             renderView:_streamView
                                    connectionCallbacks:self];
     NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
     [opQueue addOperation:_streamMan];
+    }
     
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(applicationWillResignActive:)
