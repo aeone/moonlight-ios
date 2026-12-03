@@ -18,6 +18,7 @@
 #import "TrackpadView.h"
 #import "GamepadView.h"
 #import "DeckView.h"
+#import "InstrumentsView.h"
 #endif
 
 #include <sys/socket.h>
@@ -67,7 +68,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     TrackpadView *_trackpad;
     GamepadView *_gamepad;
     DeckView *_deck;
-    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck
+    InstrumentsView *_instruments;
+    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments
     UIButton *_modeButton;
     UIButton *_laptopButton;
 #endif
@@ -322,8 +324,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _modeButton.frame = CGRectMake(w - 52 - self.view.safeAreaInsets.right, top + 3, 44, 32);
     top += barH;
     bottomH -= barH;
-    if (_gamepad != nil || _deck != nil) {
-        UIView *alt = _gamepad != nil ? (UIView *)_gamepad : (UIView *)_deck;
+    if (_gamepad != nil || _deck != nil || _instruments != nil) {
+        UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : (UIView *)_instruments;
         alt.frame = CGRectMake(0, top, w, bottomH);
         return;
     }
@@ -355,10 +357,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void)refreshModeMenu {
     __weak typeof(self) weakSelf = self;
-    NSArray *titles = @[@"Keyboard + trackpad", @"Gamepad", @"Deck"];
-    NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill"];
+    NSArray *titles = @[@"Keyboard + trackpad", @"Gamepad", @"Deck", @"Instruments"];
+    NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill", @"gauge"];
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
-    for (NSInteger i = 0; i < 3; i++) {
+    for (NSInteger i = 0; i < 4; i++) {
         UIAction *a = [UIAction actionWithTitle:titles[i] image:[UIImage systemImageNamed:icons[i]] identifier:nil handler:^(UIAction *action) {
             [weakSelf setBottomMode:i];
         }];
@@ -372,6 +374,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
         _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
         [self.view addSubview:_gamepad];
+    } else if (_bottomMode == 3) {
+        _instruments = [[InstrumentsView alloc] initWithHost:self.streamConfig.host];
+        [self.view addSubview:_instruments];
     } else if (_bottomMode == 2) {
         _deck = [[DeckView alloc] initWithFrame:CGRectZero];
         [self.view addSubview:_deck];
@@ -395,6 +400,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _gamepad = nil;
     [_deck removeFromSuperview];
     _deck = nil;
+    [_instruments removeFromSuperview];
+    _instruments = nil;
 }
 
 - (void)setBottomMode:(NSInteger)mode {
