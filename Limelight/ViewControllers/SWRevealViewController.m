@@ -1950,6 +1950,15 @@ NSString * const SWSegueRightIdentifier = @"sw_right";
 //    }
 //}
 //
-//@end
+//#if !TARGET_OS_TV
+// Let the front controller (the nav stack and its top controller) decide, so the stream
+// screen can ask for portrait in laptop view.
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    UIViewController *front = self.frontViewController;
+    return front != nil ? front.supportedInterfaceOrientations : UIInterfaceOrientationMaskAllButUpsideDown;
+}
+#endif
+
+@end
 
 
