@@ -360,19 +360,16 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         Log(LOG_W, @"Laptop orientation: no window scene");
         return;
     }
-    {
-        UIViewController *vc = self.view.window.rootViewController;
-        Log(LOG_I, @"Laptop orientation: laptop=%d allowPortrait=%d self=%lu", _laptopMode, ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait, (unsigned long)self.supportedInterfaceOrientations);
-        while (vc != nil) {
-            Log(LOG_I, @"  %@ -> mask %lu", NSStringFromClass([vc class]), (unsigned long)vc.supportedInterfaceOrientations);
-            vc = vc.presentedViewController ?: ([vc isKindOfClass:[UINavigationController class]] ? ((UINavigationController*)vc).topViewController : nil);
-        }
-    }
     UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
-    [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask] errorHandler:^(NSError *error) {
-        Log(LOG_W, @"Orientation change failed: %@", error);
-    }];
+    // Tell UIKit our supported orientations changed first, then ask for the rotation on the
+    // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
+    [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask] errorHandler:^(NSError *error) {
+            Log(LOG_W, @"Orientation change failed: %@", error);
+        }];
+    });
 }
 
 #if defined(__IPHONE_27_1)
