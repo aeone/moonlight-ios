@@ -37,7 +37,7 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
     _ctl = controller;
     _active = [NSMapTable strongToStrongObjectsMapTable];
     self.multipleTouchEnabled = YES;
-    self.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1.0];
+    self.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1.0];
     _controls = [NSMutableArray array];
     [self add:GPButton label:@"LB" flag:LB_FLAG wide:YES];
     [self add:GPButton label:@"RB" flag:RB_FLAG wide:YES];
@@ -59,27 +59,42 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
     return self;
 }
 
+- (UIColor *)faceColor:(NSString *)l {
+    if ([l isEqualToString:@"A"]) return [UIColor colorWithRed:0.35 green:0.8 blue:0.4 alpha:1];
+    if ([l isEqualToString:@"B"]) return [UIColor colorWithRed:0.95 green:0.35 blue:0.35 alpha:1];
+    if ([l isEqualToString:@"X"]) return [UIColor colorWithRed:0.35 green:0.6 blue:0.95 alpha:1];
+    if ([l isEqualToString:@"Y"]) return [UIColor colorWithRed:0.97 green:0.8 blue:0.3 alpha:1];
+    return nil;
+}
+
 - (GPControl *)add:(GPKind)kind label:(NSString *)label flag:(int)flag wide:(BOOL)wide {
     GPControl *c = [GPControl new];
     c.kind = kind; c.label = label; c.flag = flag; c.wide = wide;
     UIView *v = [UIView new];
     v.userInteractionEnabled = NO;
-    v.backgroundColor = [UIColor colorWithWhite:0.24 alpha:1];
+    v.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    v.layer.borderWidth = 1.5;
+    v.layer.borderColor = [UIColor colorWithWhite:0.38 alpha:1].CGColor;
+    v.layer.shadowColor = [UIColor blackColor].CGColor;
+    v.layer.shadowOpacity = 0.5; v.layer.shadowRadius = 3; v.layer.shadowOffset = CGSizeMake(0, 2);
     UILabel *l = [[UILabel alloc] init];
     l.text = label;
-    l.textColor = [UIColor colorWithWhite:0.85 alpha:1];
-    l.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    l.textColor = [UIColor colorWithWhite:0.88 alpha:1];
     l.textAlignment = NSTextAlignmentCenter;
     l.tag = 1;
     l.adjustsFontSizeToFitWidth = YES;
+    UIColor *face = [self faceColor:label];
+    if (face) { l.textColor = face; v.layer.borderColor = [face colorWithAlphaComponent:0.7].CGColor; }
     [v addSubview:l];
     c.view = v;
     if (kind == GPStick) {
-        v.backgroundColor = [UIColor colorWithWhite:0.18 alpha:1];
-        v.layer.borderWidth = 2;
-        v.layer.borderColor = [UIColor colorWithWhite:0.35 alpha:1].CGColor;
+        v.backgroundColor = [UIColor colorWithWhite:0.15 alpha:1];
+        v.layer.borderWidth = 3;
+        v.layer.borderColor = [UIColor colorWithWhite:0.32 alpha:1].CGColor;
         UIView *t = [UIView new];
-        t.backgroundColor = [UIColor colorWithWhite:0.45 alpha:1];
+        t.backgroundColor = [UIColor colorWithWhite:0.5 alpha:1];
+        t.layer.borderWidth = 2;
+        t.layer.borderColor = [UIColor colorWithWhite:0.7 alpha:1].CGColor;
         [v addSubview:t];
         c.thumb = t;
     }
@@ -90,42 +105,43 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    // Design on an 18 x 10 grid, scaled to fit and centred, so nothing can overlap
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
-    CGFloat u = MIN(h / 6.5, w / 13);
-    CGFloat dx = w * 0.5, dy = h * 0.5;
-    (void)dx; (void)dy;
-    CGPoint lsC = CGPointMake(w * 0.17, h * 0.42), dpC = CGPointMake(w * 0.36, h * 0.76);
-    CGPoint rsC = CGPointMake(w * 0.64, h * 0.76), abC = CGPointMake(w * 0.83, h * 0.42);
+    CGFloat s = MIN(w / 18.0, h / 10.0);
+    CGFloat ox = (w - 18 * s) / 2, oy = (h - 10 * s) / 2;
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *pos = @{   // x, y, w, h (grid units)
+        @"LT": @[@1.4, @0.8, @2.2, @1.0], @"LB": @[@4.0, @0.8, @2.2, @1.0],
+        @"RB": @[@14.0, @0.8, @2.2, @1.0], @"RT": @[@16.6, @0.8, @2.2, @1.0],
+        @"back": @[@7.2, @3.4, @1.7, @0.8], @"guide": @[@9.0, @3.4, @1.0, @1.0], @"start": @[@10.8, @3.4, @1.7, @0.8],
+        @"▲": @[@6.2, @6.5, @1.3, @1.3], @"▼": @[@6.2, @8.7, @1.3, @1.3], @"◀": @[@5.1, @7.6, @1.3, @1.3], @"▶": @[@7.3, @7.6, @1.3, @1.3],
+        @"Y": @[@15.0, @2.6, @1.5, @1.5], @"A": @[@15.0, @5.4, @1.5, @1.5], @"X": @[@13.6, @4.0, @1.5, @1.5], @"B": @[@16.4, @4.0, @1.5, @1.5],
+    };
     for (GPControl *c in _controls) {
-        NSString *L = c.label;
-        CGPoint p = CGPointZero; CGFloat r = u * 0.7;
-        if (c.kind == GPStick) { r = u * 1.7; p = c.isLeft ? lsC : rsC; }
-        else if (c.kind == GPLeftTrigger) { p = CGPointMake(u * 1.6, u * 0.6); }
-        else if (c.kind == GPRightTrigger) { p = CGPointMake(w - u * 1.6, u * 0.6); }
-        else if ([L isEqualToString:@"LB"]) { p = CGPointMake(u * 4.4, u * 0.6); }
-        else if ([L isEqualToString:@"RB"]) { p = CGPointMake(w - u * 4.4, u * 0.6); }
-        else if ([L isEqualToString:@"▲"]) p = CGPointMake(dpC.x, dpC.y - u * 1.15);
-        else if ([L isEqualToString:@"▼"]) p = CGPointMake(dpC.x, dpC.y + u * 1.15);
-        else if ([L isEqualToString:@"◀"]) p = CGPointMake(dpC.x - u * 1.15, dpC.y);
-        else if ([L isEqualToString:@"▶"]) p = CGPointMake(dpC.x + u * 1.15, dpC.y);
-        else if ([L isEqualToString:@"Y"]) p = CGPointMake(abC.x, abC.y - u * 1.3);
-        else if ([L isEqualToString:@"A"]) p = CGPointMake(abC.x, abC.y + u * 1.3);
-        else if ([L isEqualToString:@"X"]) p = CGPointMake(abC.x - u * 1.3, abC.y);
-        else if ([L isEqualToString:@"B"]) p = CGPointMake(abC.x + u * 1.3, abC.y);
-        else if ([L isEqualToString:@"back"]) p = CGPointMake(w * 0.5 - u * 2.2, h * 0.36);
-        else if ([L isEqualToString:@"start"]) p = CGPointMake(w * 0.5 + u * 2.2, h * 0.36);
-        else if ([L isEqualToString:@"guide"]) p = CGPointMake(w * 0.5, h * 0.36);
-        c.center = p; c.radius = r;
-        c.hitRadius = c.wide ? u * 1.3 : r * (c.kind == GPStick ? 1.15 : 1.35);
-        CGSize size = c.wide ? CGSizeMake(u * 2.3, u * 1.0) : CGSizeMake(r * 2, r * 2);
-        if ([L isEqualToString:@"back"] || [L isEqualToString:@"start"] || [L isEqualToString:@"guide"]) size = CGSizeMake(u * 1.8, u * 0.8);
+        CGPoint p; CGSize size;
+        if (c.kind == GPStick) {
+            CGFloat R = 1.7 * s;
+            p = c.isLeft ? CGPointMake(3.4, 4.8) : CGPointMake(11.8, 7.5);
+            p = CGPointMake(ox + p.x * s, oy + p.y * s);
+            size = CGSizeMake(R * 2, R * 2);
+            c.radius = R; c.hitRadius = R * 1.2;
+        } else {
+            NSString *key = c.kind == GPLeftTrigger ? @"LT" : c.kind == GPRightTrigger ? @"RT" : c.label;
+            NSArray<NSNumber *> *q = pos[key];
+            p = CGPointMake(ox + q[0].doubleValue * s, oy + q[1].doubleValue * s);
+            size = CGSizeMake(q[2].doubleValue * s, q[3].doubleValue * s);
+            c.radius = MIN(size.width, size.height) / 2;
+            c.hitRadius = c.wide ? MAX(size.width, size.height) * 0.55 : c.radius * 1.25;
+        }
+        c.center = p;
         c.view.bounds = CGRectMake(0, 0, size.width, size.height);
         c.view.center = p;
         c.view.layer.cornerRadius = c.wide ? size.height / 2 : size.width / 2;
+        if (c.wide && size.width == size.height) c.view.layer.cornerRadius = size.width / 2;
         UIView *lab = [c.view viewWithTag:1];
         lab.frame = c.view.bounds;
+        ((UILabel *)lab).font = [UIFont systemFontOfSize:MAX(11, MIN(size.height * 0.42, 22)) weight:UIFontWeightBold];
         if (c.thumb) {
-            CGFloat tr = r * 0.5;
+            CGFloat tr = c.radius * 0.5;
             c.thumb.bounds = CGRectMake(0, 0, tr * 2, tr * 2);
             c.thumb.layer.cornerRadius = tr;
             c.thumb.center = CGPointMake(size.width / 2, size.height / 2);
@@ -144,7 +160,8 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
 
 - (void)setPressed:(BOOL)on control:(GPControl *)c {
     if (c.kind == GPStick) return;
-    c.view.backgroundColor = on ? [UIColor colorWithWhite:0.55 alpha:1] : [UIColor colorWithWhite:0.24 alpha:1];
+    c.view.backgroundColor = on ? [UIColor colorWithWhite:0.5 alpha:1] : [UIColor colorWithWhite:0.22 alpha:1];
+    c.view.transform = on ? CGAffineTransformMakeScale(0.94, 0.94) : CGAffineTransformIdentity;
 }
 
 - (void)press:(GPControl *)c down:(BOOL)down {

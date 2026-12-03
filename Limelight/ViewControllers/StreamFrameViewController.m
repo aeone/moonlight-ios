@@ -315,6 +315,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     CGFloat bottomH = full.size.height - top - self.view.safeAreaInsets.bottom;
     CGFloat w = full.size.width;
     [self updateModeButtonInBounds:full];
+    // Slim bar at the top of the bottom half holds the mode switcher
+    CGFloat barH = 38;
+    _modeButton.frame = CGRectMake(w - 52 - self.view.safeAreaInsets.right, top + 3, 44, 32);
+    top += barH;
+    bottomH -= barH;
     if (_gamepad != nil) {
         _gamepad.frame = CGRectMake(0, top, w, bottomH);
         return;
@@ -335,12 +340,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         [_modeButton setImage:[UIImage systemImageNamed:@"rectangle.bottomhalf.inset.filled"] forState:UIControlStateNormal];
         _modeButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
         _modeButton.tintColor = [UIColor whiteColor];
-        _modeButton.layer.cornerRadius = 16;
+        _modeButton.layer.cornerRadius = 8;
+        _modeButton.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
         _modeButton.showsMenuAsPrimaryAction = YES;
         [self.view addSubview:_modeButton];
     }
     _modeButton.hidden = !_laptopMode;
-    _modeButton.frame = CGRectMake(full.size.width - 88 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_modeButton];
     [self refreshModeMenu];
 }
