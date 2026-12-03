@@ -16,6 +16,8 @@
 - (void) userInteractionBegan;
 - (void) userInteractionEnded;
 
+- (void) setOnScreenControlsSuppressed:(BOOL)suppressed;
+
 @end
 
 #if TARGET_OS_TV

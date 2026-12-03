@@ -348,8 +348,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 // In laptop view the hinge has to run horizontally, which on a book-style fold
 // means holding it portrait, so allow and request portrait; otherwise back to landscape.
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
+}
+
 - (void)applyLaptopOrientation {
     ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = _laptopMode;
+    [_streamView setOnScreenControlsSuppressed:_laptopMode];
     UIWindowScene *scene = self.view.window.windowScene;
     if (scene == nil) {
         return;

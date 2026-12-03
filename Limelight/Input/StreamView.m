@@ -20,6 +20,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
 @implementation StreamView {
     OnScreenControls* onScreenControls;
+    OnScreenControlsLevel _levelBeforeSuppress;
+    BOOL _oscSuppressed;
     
     KeyboardInputField* keyInputField;
     BOOL isInputingText;
@@ -173,6 +175,21 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 #if !TARGET_OS_TV
     [onScreenControls show];
 #endif
+}
+
+// Laptop view hides the gamepad overlay; the previous level comes back afterwards.
+- (void) setOnScreenControlsSuppressed:(BOOL)suppressed {
+    if (onScreenControls == nil || suppressed == _oscSuppressed) {
+        return;
+    }
+    _oscSuppressed = suppressed;
+    if (suppressed) {
+        _levelBeforeSuppress = [onScreenControls getLevel];
+        [onScreenControls setLevel:OnScreenControlsLevelOff];
+    }
+    else {
+        [onScreenControls setLevel:_levelBeforeSuppress];
+    }
 }
 
 - (OnScreenControlsLevel) getCurrentOscState {
