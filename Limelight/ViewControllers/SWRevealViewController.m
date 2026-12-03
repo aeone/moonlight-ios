@@ -586,6 +586,15 @@ static CGFloat scaledValue( CGFloat v1, CGFloat min2, CGFloat max2, CGFloat min1
     UIViewController *_primaryViewController;
 }
 
+#if !TARGET_OS_TV
+// Let the front controller (the nav stack and its top controller) decide, so the stream
+// screen can ask for portrait in laptop view.
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    UIViewController *front = self.frontViewController;
+    return front != nil ? front.supportedInterfaceOrientations : UIInterfaceOrientationMaskAllButUpsideDown;
+}
+#endif
+
 const int FrontViewPositionNone = 0xff;
 
 
@@ -1950,15 +1959,6 @@ NSString * const SWSegueRightIdentifier = @"sw_right";
 //    }
 //}
 //
-//#if !TARGET_OS_TV
-// Let the front controller (the nav stack and its top controller) decide, so the stream
-// screen can ask for portrait in laptop view.
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    UIViewController *front = self.frontViewController;
-    return front != nil ? front.supportedInterfaceOrientations : UIInterfaceOrientationMaskAllButUpsideDown;
-}
-#endif
-
-@end
+//@end
 
 
