@@ -78,3 +78,22 @@ Take it down when done:
     pkill -f 'ota-rgc2/serve.py'
 
 (Bump `bundle-version` in manifest.plist only if iOS refuses to replace an existing install.)
+
+## Sunshine: give the new device permissions
+
+Moonlight Fork has its own bundle id, so Sunshine sees it as a new paired client and gives it
+limited permissions by default. With limited permissions the stream shows but keyboard/mouse
+input is ignored (the laptop keyboard and trackpad then appear dead, though the app sends the
+input). After pairing: Sunshine web UI > Device Management > the Moonlight Fork device > grant
+the keyboard and mouse (or full) permissions.
+
+## Debugging on the device
+
+With Nyra on the home network, run the app with its console attached (shows `Log()` output):
+
+    ssh valkyrie 'xcrun devicectl device process launch --device 00008160-000A28912E980036 \
+      --terminate-existing --console me.ryizo.MoonlightFork'
+
+(Needs the device unlocked. `build.sh` removes the old Moonlight.app first, so a failed build
+can't be packaged as a stale one; check `log.txt` for `BUILD SUCCEEDED` and the `DONE` commit.
+Keep valkyrie's disk from filling: a full disk fails builds.)

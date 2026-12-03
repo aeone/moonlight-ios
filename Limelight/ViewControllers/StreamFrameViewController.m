@@ -318,11 +318,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _laptopKeyboard.frame = CGRectMake(0, top, kbW, kbH);
     _trackpad.frame = side ? CGRectMake(kbW + 4, top + 3, trackW - 7, bottomH - 6)
                            : CGRectMake(4, top + kbH + 3, w - 8, bottomH - kbH - 6);
-    {
-        CGPoint kc = CGPointMake(CGRectGetMidX(_laptopKeyboard.frame), CGRectGetMidY(_laptopKeyboard.frame));
-        CGPoint tc = CGPointMake(CGRectGetMidX(_trackpad.frame), CGRectGetMidY(_trackpad.frame));
-        Log(LOG_I, @"Laptop layout: view %@ kb %@ pad %@ hit(kb)=%@ hit(pad)=%@", NSStringFromCGRect(self.view.bounds), NSStringFromCGRect(_laptopKeyboard.frame), NSStringFromCGRect(_trackpad.frame), NSStringFromClass([[self.view hitTest:kc withEvent:nil] class]), NSStringFromClass([[self.view hitTest:tc withEvent:nil] class]));
-    }
 }
 
 - (void)toggleLaptopMode {
@@ -362,7 +357,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [_streamView setOnScreenControlsSuppressed:_laptopMode];
     UIWindowScene *scene = self.view.window.windowScene;
     if (scene == nil) {
-        Log(LOG_W, @"Laptop orientation: no window scene");
         return;
     }
     UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;

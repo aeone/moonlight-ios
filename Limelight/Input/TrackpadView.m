@@ -2,7 +2,6 @@
 
 #import "TrackpadView.h"
 #import "Limelight.h"
-#import "Logger.h"
 
 static const CGFloat TAP_MAX_DISTANCE = 10;       // points
 static const NSTimeInterval TAP_MAX_TIME = 0.25;  // seconds
@@ -34,7 +33,6 @@ static const CGFloat SCROLL_SCALE = 3.0;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    Log(LOG_I, @"Trackpad touch began (%lu)", (unsigned long)touches.count);
     NSSet<UITouch *> *all = event.allTouches;
     if (all.count == touches.count) {   // first finger(s) down
         _moved = NO;
