@@ -2,6 +2,7 @@
 
 #import "LaptopKeyboardView.h"
 #import "Limelight.h"
+#import "Logger.h"
 
 // A key: label, Windows virtual-key code, relative width, modifier flag (0 if none)
 typedef struct { const char *label; short vk; CGFloat width; char modifier; } KeyDef;
@@ -82,6 +83,7 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
 }
 
 - (void)keyDown:(UIButton *)b {
+    Log(LOG_I, @"Laptop key down tag %ld", (long)b.tag);
     const KeyDef *k = [self defForButton:b];
     if (k->modifier) {
         // Modifiers latch: tap to hold, tap again to release
