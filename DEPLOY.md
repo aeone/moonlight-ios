@@ -97,3 +97,11 @@ With Nyra on the home network, run the app with its console attached (shows `Log
 (Needs the device unlocked. `build.sh` removes the old Moonlight.app first, so a failed build
 can't be packaged as a stale one; check `log.txt` for `BUILD SUCCEEDED` and the `DONE` commit.
 Keep valkyrie's disk from filling: a full disk fails builds.)
+
+## Rebuilding the valkyrie clone
+
+`~/Build/wt/rgc2-laptop` can disappear (other work cleans `~/Build/wt` when the disk is full). Re-create it:
+
+    cd ~/Build/wt && git clone --branch feat/laptop-view --recurse-submodules --shallow-submodules --depth 1 git@github.com:aeone/moonlight-ios.git rgc2-laptop
+
+then re-apply the display-name edit in `Limelight/Limelight-Info.plist` (`CFBundleDisplayName` = `Moonlight Fork`). If the build script's `DONE` file never appears, check the clone exists before assuming a slow build: `build.sh` fails silently when its `cd` fails.
