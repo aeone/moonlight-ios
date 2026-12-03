@@ -17,6 +17,7 @@
 #import "LaptopKeyboardView.h"
 #import "TrackpadView.h"
 #import "GamepadView.h"
+#import "DeckView.h"
 #endif
 
 #include <sys/socket.h>
@@ -65,7 +66,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     LaptopKeyboardView *_laptopKeyboard;
     TrackpadView *_trackpad;
     GamepadView *_gamepad;
-    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad
+    DeckView *_deck;
+    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck
     UIButton *_modeButton;
     UIButton *_laptopButton;
 #endif
@@ -320,8 +322,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _modeButton.frame = CGRectMake(w - 52 - self.view.safeAreaInsets.right, top + 3, 44, 32);
     top += barH;
     bottomH -= barH;
-    if (_gamepad != nil) {
-        _gamepad.frame = CGRectMake(0, top, w, bottomH);
+    if (_gamepad != nil || _deck != nil) {
+        UIView *alt = _gamepad != nil ? (UIView *)_gamepad : (UIView *)_deck;
+        alt.frame = CGRectMake(0, top, w, bottomH);
         return;
     }
     // Keyboard on the left, trackpad on the right when there is room; else trackpad under
@@ -352,10 +355,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void)refreshModeMenu {
     __weak typeof(self) weakSelf = self;
-    NSArray *titles = @[@"Keyboard + trackpad", @"Gamepad"];
-    NSArray *icons = @[@"keyboard", @"gamecontroller"];
+    NSArray *titles = @[@"Keyboard + trackpad", @"Gamepad", @"Deck"];
+    NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill"];
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
-    for (NSInteger i = 0; i < 2; i++) {
+    for (NSInteger i = 0; i < 3; i++) {
         UIAction *a = [UIAction actionWithTitle:titles[i] image:[UIImage systemImageNamed:icons[i]] identifier:nil handler:^(UIAction *action) {
             [weakSelf setBottomMode:i];
         }];
@@ -369,6 +372,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
         _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
         [self.view addSubview:_gamepad];
+    } else if (_bottomMode == 2) {
+        _deck = [[DeckView alloc] initWithFrame:CGRectZero];
+        [self.view addSubview:_deck];
     } else {
         _bottomMode = 0;
         _laptopKeyboard = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
@@ -387,6 +393,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _laptopKeyboard = nil;
     _trackpad = nil;
     _gamepad = nil;
+    [_deck removeFromSuperview];
+    _deck = nil;
 }
 
 - (void)setBottomMode:(NSInteger)mode {

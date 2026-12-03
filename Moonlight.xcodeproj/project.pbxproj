@@ -10,6 +10,7 @@
 		A1C200030000000000000000 /* LaptopKeyboardView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200020000000000000000 /* LaptopKeyboardView.m */; };
 		A1C200060000000000000000 /* TrackpadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200050000000000000000 /* TrackpadView.m */; };
 		A1C200090000000000000000 /* GamepadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200080000000000000000 /* GamepadView.m */; };
+		A1C2000C0000000000000000 /* DeckView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C2000B0000000000000000 /* DeckView.m */; };
 		693B3A9B218638CD00982F7B /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 693B3A9A218638CD00982F7B /* Settings.bundle */; };
 		98181BE92791277400E43572 /* libSDL2.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98181BE82791275D00E43572 /* libSDL2.a */; };
 		98181BEB2791278F00E43572 /* libSDL2.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98181BEA2791278300E43572 /* libSDL2.a */; };
@@ -180,6 +181,8 @@
 		A1C200050000000000000000 /* TrackpadView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TrackpadView.m; sourceTree = "<group>"; };
 		A1C200070000000000000000 /* GamepadView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GamepadView.h; sourceTree = "<group>"; };
 		A1C200080000000000000000 /* GamepadView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GamepadView.m; sourceTree = "<group>"; };
+		A1C2000A0000000000000000 /* DeckView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DeckView.h; sourceTree = "<group>"; };
+		A1C2000B0000000000000000 /* DeckView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DeckView.m; sourceTree = "<group>"; };
 		566E9D2B2770B23A00EF7BFE /* Moonlight v1.7.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Moonlight v1.7.xcdatamodel"; sourceTree = "<group>"; };
 		693B3A9A218638CD00982F7B /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		9803CCAB254F9EAF00EE185E /* ConnectionCallbacks.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ConnectionCallbacks.h; sourceTree = "<group>"; };
@@ -535,6 +538,8 @@
 				A1C200050000000000000000 /* TrackpadView.m */,
 				A1C200070000000000000000 /* GamepadView.h */,
 				A1C200080000000000000000 /* GamepadView.m */,
+				A1C2000A0000000000000000 /* DeckView.h */,
+				A1C2000B0000000000000000 /* DeckView.m */,
 				9819CC13254F107A008A7C8E /* RelativeTouchHandler.m */,
 				9819CC20254F180F008A7C8E /* AbsoluteTouchHandler.h */,
 				9819CC21254F180F008A7C8E /* AbsoluteTouchHandler.m */,
@@ -912,6 +917,7 @@
 				A1C200030000000000000000 /* LaptopKeyboardView.m in Sources */,
 				A1C200060000000000000000 /* TrackpadView.m in Sources */,
 				A1C200090000000000000000 /* GamepadView.m in Sources */,
+				A1C2000C0000000000000000 /* DeckView.m in Sources */,
 				FB1A674D2131E65900507771 /* KeyboardSupport.m in Sources */,
 				FB89463219F646E200339C8A /* VideoDecoderRenderer.m in Sources */,
 				FB290D0419B2C406004C83CF /* AppDelegate.m in Sources */,
