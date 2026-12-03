@@ -16,8 +16,6 @@
 - (void) userInteractionBegan;
 - (void) userInteractionEnded;
 
-- (void) setOnScreenControlsSuppressed:(BOOL)suppressed;
-
 @end
 
 #if TARGET_OS_TV
@@ -31,6 +29,7 @@
                   config:(StreamConfiguration*)streamConfig;
 - (void) showOnScreenControls;
 - (OnScreenControlsLevel) getCurrentOscState;
+- (void) setOnScreenControlsSuppressed:(BOOL)suppressed;
 - (CGSize) getVideoAreaSize;
 
 #if !TARGET_OS_TV
