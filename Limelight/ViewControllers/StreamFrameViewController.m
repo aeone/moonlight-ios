@@ -16,6 +16,7 @@
 #import "AppDelegate.h"
 #import "LaptopKeyboardView.h"
 #import "TrackpadView.h"
+#import "GamepadView.h"
 #endif
 
 #include <sys/socket.h>
@@ -63,6 +64,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     BOOL _laptopMode;
     LaptopKeyboardView *_laptopKeyboard;
     TrackpadView *_trackpad;
+    GamepadView *_gamepad;
+    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad
+    UIButton *_modeButton;
     UIButton *_laptopButton;
 #endif
     
@@ -310,6 +314,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     CGFloat top = floor(full.size.height / 2);
     CGFloat bottomH = full.size.height - top - self.view.safeAreaInsets.bottom;
     CGFloat w = full.size.width;
+    [self updateModeButtonInBounds:full];
+    if (_gamepad != nil) {
+        _gamepad.frame = CGRectMake(0, top, w, bottomH);
+        return;
+    }
     // Keyboard on the left, trackpad on the right when there is room; else trackpad under
     CGFloat trackW = w >= 700 ? floor(w * 0.28) : w;
     BOOL side = w >= 700;
@@ -318,6 +327,70 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _laptopKeyboard.frame = CGRectMake(0, top, kbW, kbH);
     _trackpad.frame = side ? CGRectMake(kbW + 4, top + 3, trackW - 7, bottomH - 6)
                            : CGRectMake(4, top + kbH + 3, w - 8, bottomH - kbH - 6);
+}
+
+- (void)updateModeButtonInBounds:(CGRect)full {
+    if (_modeButton == nil) {
+        _modeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_modeButton setImage:[UIImage systemImageNamed:@"rectangle.bottomhalf.inset.filled"] forState:UIControlStateNormal];
+        _modeButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        _modeButton.tintColor = [UIColor whiteColor];
+        _modeButton.layer.cornerRadius = 16;
+        _modeButton.showsMenuAsPrimaryAction = YES;
+        [self.view addSubview:_modeButton];
+    }
+    _modeButton.hidden = !_laptopMode;
+    _modeButton.frame = CGRectMake(full.size.width - 88 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
+    [self.view bringSubviewToFront:_modeButton];
+    [self refreshModeMenu];
+}
+
+- (void)refreshModeMenu {
+    __weak typeof(self) weakSelf = self;
+    NSArray *titles = @[@"Keyboard + trackpad", @"Gamepad"];
+    NSArray *icons = @[@"keyboard", @"gamecontroller"];
+    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+    for (NSInteger i = 0; i < 2; i++) {
+        UIAction *a = [UIAction actionWithTitle:titles[i] image:[UIImage systemImageNamed:icons[i]] identifier:nil handler:^(UIAction *action) {
+            [weakSelf setBottomMode:i];
+        }];
+        a.state = (_bottomMode == i) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [actions addObject:a];
+    }
+    _modeButton.menu = [UIMenu menuWithTitle:@"Bottom half" children:actions];
+}
+
+- (void)installBottomViews {
+    if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
+        _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
+        [self.view addSubview:_gamepad];
+    } else {
+        _bottomMode = 0;
+        _laptopKeyboard = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
+        _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
+        [self.view addSubview:_laptopKeyboard];
+        [self.view addSubview:_trackpad];
+    }
+}
+
+- (void)removeBottomViews {
+    [_laptopKeyboard releaseAllKeys];
+    [_laptopKeyboard removeFromSuperview];
+    [_trackpad removeFromSuperview];
+    [_gamepad releaseAll];
+    [_gamepad removeFromSuperview];
+    _laptopKeyboard = nil;
+    _trackpad = nil;
+    _gamepad = nil;
+}
+
+- (void)setBottomMode:(NSInteger)mode {
+    if (mode == _bottomMode || !_laptopMode) return;
+    [self removeBottomViews];
+    _bottomMode = mode;
+    [self installBottomViews];
+    [self.view setNeedsLayout];
+    [self refreshModeMenu];
 }
 
 - (void)toggleLaptopMode {
@@ -330,17 +403,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }
     _laptopMode = on;
     if (_laptopMode) {
-        _laptopKeyboard = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
-        _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
-        [self.view addSubview:_laptopKeyboard];
-        [self.view addSubview:_trackpad];
+        [self installBottomViews];
     }
     else {
-        [_laptopKeyboard releaseAllKeys];
-        [_laptopKeyboard removeFromSuperview];
-        [_trackpad removeFromSuperview];
-        _laptopKeyboard = nil;
-        _trackpad = nil;
+        [self removeBottomViews];
     }
     [self applyLaptopOrientation];
     [self.view setNeedsLayout];

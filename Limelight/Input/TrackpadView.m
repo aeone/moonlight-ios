@@ -56,7 +56,7 @@ static const CGFloat SCROLL_SCALE = 3.0;
     CGFloat dx = p.x - _lastPoint.x, dy = p.y - _lastPoint.y;
     _lastPoint = p;
     if (hypot(p.x - _startPoint.x, p.y - _startPoint.y) > TAP_MAX_DISTANCE) _moved = YES;
-    if (all.count >= 2) {
+    if (all.count == 2) {
         // Natural scrolling is the host's setting; match the finger direction
         LiSendHighResScrollEvent((short)(dy * SCROLL_SCALE));
         LiSendHighResHScrollEvent((short)(-dx * SCROLL_SCALE));
@@ -71,7 +71,7 @@ static const CGFloat SCROLL_SCALE = 3.0;
     for (UITouch *t in touches) {
         if (t.phase == UITouchPhaseEnded || t.phase == UITouchPhaseCancelled) [remaining removeObject:t];
     }
-    if (remaining.count > 0) return;
+    if (remaining.count > 0) { _lastPoint = [self centroid:remaining]; return; }
 
     BOOL quick = event.timestamp - _startTime < TAP_MAX_TIME;
     if (_dragging) {
@@ -79,7 +79,7 @@ static const CGFloat SCROLL_SCALE = 3.0;
         _dragging = NO;
         _lastTapTime = 0;
     } else if (!_moved && quick) {
-        int button = _maxTouches >= 2 ? BUTTON_RIGHT : BUTTON_LEFT;
+        int button = _maxTouches >= 3 ? BUTTON_MIDDLE : (_maxTouches == 2 ? BUTTON_RIGHT : BUTTON_LEFT);
         LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, button);
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, button);
         _lastTapTime = _maxTouches == 1 ? event.timestamp : 0;
