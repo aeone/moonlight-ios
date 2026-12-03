@@ -13,6 +13,7 @@
 #import "ControllerSupport.h"
 #import "DataManager.h"
 #if !TARGET_OS_TV
+#import "AppDelegate.h"
 #import "LaptopKeyboardView.h"
 #import "TrackpadView.h"
 #endif
@@ -341,7 +342,23 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _laptopKeyboard = nil;
         _trackpad = nil;
     }
+    [self applyLaptopOrientation];
     [self.view setNeedsLayout];
+}
+
+// In laptop view the hinge has to run horizontally, which on a book-style fold
+// means holding it portrait, so allow and request portrait; otherwise back to landscape.
+- (void)applyLaptopOrientation {
+    ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = _laptopMode;
+    UIWindowScene *scene = self.view.window.windowScene;
+    if (scene == nil) {
+        return;
+    }
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
+    [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask] errorHandler:^(NSError *error) {
+        Log(LOG_W, @"Orientation change failed: %@", error);
+    }];
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
 }
 
 #if defined(__IPHONE_27_1)
