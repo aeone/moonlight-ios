@@ -23,3 +23,23 @@ How the app detects "half folded". I don't know a public iOS API for hinge angle
 1. Check SDK for posture API (valkyrie, read-only grep of the Xcode SDK headers).
 2. Build the layout and views behind the manual toggle; test in the simulator via a build slot (`slot.sh`).
 3. Wire the posture trigger. Ask Ryi before installing on Nyra.
+
+## Roadmap (Ryi, 2026-12-15)
+
+End goal: one Moonlight build where, on iOS, a half-folded phone puts one of these in the bottom half:
+controller, keyboard + trackpad, WoW companion display, or Star Citizen companion display.
+With an external display connected, the whole phone screen can be the companion while the stream goes to the external display.
+Also a build for the AYN Thor (Android, dual screen), with the companion on the lower display.
+
+Done on iOS (feat/laptop-view): keyboard + trackpad (UK layout, scroll, middle click), gamepad, deck (macro keys, proof of concept),
+instruments (web page of the host's telemetry app; Star Citizen via SC Telemetry Deck, live build 4.10.3).
+
+Open:
+1. WoW companion (WoW Forever on Freyia): add-on writes JSON lines with `C_Log.LogMessage` into `Logs/General.log`
+   (block-buffered ~48 KiB, so the add-on pads to force a flush; the file is emptied at every client launch);
+   a Freyia helper tails the log and serves a web page; Instruments mode shows it. Pattern and code from
+   DS Forever (github.com/Jreese702/DS-Forever, GPL-3.0). Not yet checked: whether retail has `C_Log.LogMessage`; Blizzard's
+   add-on policy text (free, open source, no ads) says nothing on external programs reading the log.
+2. External display: stream to the external screen, phone screen becomes the companion (iOS scene / UIScreen handling).
+3. AYN Thor: a different codebase (moonlight-android); DS Forever is the model for the lower-screen companion.
+4. Deck: editable buttons and pages; Star Citizen keybinds are placeholders.
