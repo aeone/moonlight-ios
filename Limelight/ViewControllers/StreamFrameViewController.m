@@ -267,8 +267,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #if !TARGET_OS_TV
     [self layoutLaptopViewInBounds:fullBounds];
     if (_laptopMode) {
-        // Full stream on the top half; keyboard and trackpad take the rest
-        bounds = CGRectMake(0, 0, fullBounds.size.width, floor(fullBounds.size.height / 2));
+        // The stream takes the part of the screen before the fold; the companion the part after it
+        CGRect streamRect, paneRect;
+        [self laptopSplitOfBounds:fullBounds stream:&streamRect pane:&paneRect];
+        bounds = streamRect;
     }
 #endif
     if (_scrollView != nil) {
@@ -321,19 +323,21 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (!_laptopMode) {
         return;
     }
-    CGFloat top = floor(full.size.height / 2);
-    CGFloat bottomH = full.size.height - top - self.view.safeAreaInsets.bottom;
-    CGFloat w = full.size.width;
+    CGRect streamRect, pane;
+    [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
+    CGFloat px = pane.origin.x;
+    CGFloat top = pane.origin.y;
+    CGFloat bottomH = pane.size.height - (CGRectGetMaxY(pane) >= full.size.height - 1 ? self.view.safeAreaInsets.bottom : 0);
+    CGFloat w = pane.size.width;
     [self updateModeButtonInBounds:full];
-    // Slim bar at the top of the bottom half holds the mode switcher
-    // (a margin first: the fold sits at the top edge of this half)
-    CGFloat barH = 38 + 12;
-    _modeButton.frame = CGRectMake(w - 52 - self.view.safeAreaInsets.right, top + 15, 44, 32);
+    // Slim bar at the top of the companion pane holds the mode switcher
+    CGFloat barH = 38;
+    _modeButton.frame = CGRectMake(px + w - 52 - (CGRectGetMaxX(pane) >= full.size.width - 1 ? self.view.safeAreaInsets.right : 0), top + 3, 44, 32);
     top += barH;
     bottomH -= barH;
     if (_gamepad != nil || _deck != nil || _instruments != nil) {
         UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : (UIView *)_instruments;
-        alt.frame = CGRectMake(0, top, w, bottomH);
+        alt.frame = CGRectMake(px, top, w, bottomH);
         return;
     }
     // Keyboard on the left, trackpad on the right when there is room; else trackpad under
@@ -341,9 +345,35 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     BOOL side = w >= 700;
     CGFloat kbW = side ? w - trackW : w;
     CGFloat kbH = side ? bottomH : floor(bottomH * 0.72);
-    _laptopKeyboard.frame = CGRectMake(0, top, kbW, kbH);
-    _trackpad.frame = side ? CGRectMake(kbW + 4, top + 3, trackW - 7, bottomH - 6)
-                           : CGRectMake(4, top + kbH + 3, w - 8, bottomH - kbH - 6);
+    _laptopKeyboard.frame = CGRectMake(px, top, kbW, kbH);
+    _trackpad.frame = side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
+                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 6);
+}
+
+// Where the stream and the companion go. The fold's own frame (a division region, iOS 27.1) says
+// which way the hinge runs and where: a horizontal fold (laptop pose) puts the stream above it and
+// the companion below; a vertical one (book pose) puts the stream on the left, the companion on the
+// right. Nothing interactive sits on the fold. Without a fold: top half and bottom half.
+- (void)laptopSplitOfBounds:(CGRect)full stream:(CGRect *)stream pane:(CGRect *)pane {
+    CGFloat half = floor(full.size.height / 2);
+    *stream = CGRectMake(0, 0, full.size.width, half);
+    *pane = CGRectMake(0, half, full.size.width, full.size.height - half);
+#if defined(__IPHONE_27_1)
+    if (@available(iOS 27.1, *)) {
+        for (UIViewReservedRegion *r in [self.view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) {
+            CGRect f = r.frame;
+            if (!r.active || CGRectIsEmpty(f)) continue;
+            if (f.size.width >= f.size.height) {
+                *stream = CGRectMake(0, 0, full.size.width, floor(f.origin.y));
+                *pane = CGRectMake(0, ceil(CGRectGetMaxY(f)), full.size.width, full.size.height - ceil(CGRectGetMaxY(f)));
+            } else {
+                *stream = CGRectMake(0, 0, floor(f.origin.x), full.size.height);
+                *pane = CGRectMake(ceil(CGRectGetMaxX(f)), 0, full.size.width - ceil(CGRectGetMaxX(f)), full.size.height);
+            }
+            break;
+        }
+    }
+#endif
 }
 
 - (void)updateModeButtonInBounds:(CGRect)full {
