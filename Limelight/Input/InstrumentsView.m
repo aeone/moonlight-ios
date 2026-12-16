@@ -26,6 +26,10 @@
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port key:(NSString *)key {
     self = [super initWithFrame:CGRectZero];
     _key = key;
+    // The stream host can come with its own port ("10.11.1.104:47989"): keep the address only
+    if (host.length && [host componentsSeparatedByString:@":"].count == 2) {
+        host = [host componentsSeparatedByString:@":"].firstObject;
+    }
     self.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
     _web = [[WKWebView alloc] initWithFrame:CGRectZero];
     _web.navigationDelegate = self;
