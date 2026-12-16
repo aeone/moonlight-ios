@@ -557,6 +557,21 @@ static UILabel *gDbgLabel;
 // The hinge can report before this screen is the top of the navigation stack, and UIKit then
 // answers the request with the previous screen's orientations ("None of the requested orientations
 // are supported"). So ask again a moment later, a few times.
+// iOS rotates the Duo's inner display to landscape when the phone is turned, even though this screen
+// only allows upside-down portrait. After any rotation in the half-folded pose, ask for it again.
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    __weak typeof(self) weakSelf = self;
+    [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+        typeof(self) strongSelf = weakSelf;
+        if (strongSelf == nil || !strongSelf->_laptopMode) return;
+        UIInterfaceOrientation o = strongSelf.view.window.windowScene.interfaceOrientation;
+        if (o != UIInterfaceOrientationPortraitUpsideDown) {
+            [strongSelf applyLaptopOrientation];
+        }
+    }];
+}
+
 - (void)applyLaptopOrientationAttempt:(int)attempt {
     ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = _laptopMode;
     [_streamView setOnScreenControlsSuppressed:_laptopMode];
