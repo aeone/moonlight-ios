@@ -15,6 +15,7 @@
     UILabel *_hint;
     NSString *_key;
     UILabel *_status;
+    UILabel *_diag;
     BOOL _triedFallback;
 }
 
@@ -46,6 +47,13 @@
     _status.font = [UIFont systemFontOfSize:13];
     _status.hidden = YES;
     [self addSubview:_status];
+
+    _diag = [[UILabel alloc] init];
+    _diag.numberOfLines = 3;
+    _diag.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
+    _diag.textColor = [UIColor colorWithWhite:0.6 alpha:1];
+    _diag.userInteractionEnabled = NO;
+    [self addSubview:_diag];
 
     _field = [[UITextField alloc] init];
     _field.borderStyle = UITextBorderStyleRoundedRect;
@@ -94,6 +102,7 @@
 - (void)showSetup:(BOOL)on {
     _field.hidden = _go.hidden = _hint.hidden = !on;
     _web.hidden = on;
+    _diag.hidden = on;
     _gear.hidden = on;
     // The keyboard comes up only when the address box is tapped, so the explanation stays readable
     if (!on) [_field resignFirstResponder];
@@ -108,6 +117,16 @@
     [_web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6]];
 }
 
+- (void)webView:(WKWebView *)w didStartProvisionalNavigation:(WKNavigation *)n {
+    _diag.text = [NSString stringWithFormat:@"loading %@", w.URL.absoluteString ?: _field.text];
+}
+- (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
+    NSString *u = w.URL.absoluteString ?: @"";
+    _diag.text = [NSString stringWithFormat:@"loaded %@", u];
+    [w evaluateJavaScript:@"document.body ? document.body.innerText.length + ' chars: ' + document.body.innerText.slice(0,60).replace(/\\n/g,' ') : 'no body'" completionHandler:^(id res, NSError *err) {
+        self->_diag.text = [NSString stringWithFormat:@"loaded %@\n%@", u, err ? err.localizedDescription : res];
+    }];
+}
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)error {
     [self navFailed:error url:w.URL ?: nil];
 }
@@ -144,6 +163,7 @@
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height, pad = 12;
     _web.frame = self.bounds;
     _gear.frame = CGRectMake(w - 28 - 8, 8, 28, 28);
+    _diag.frame = CGRectMake(8, h - 44, w - 16, 40);
     CGFloat hintH = ceil([_hint sizeThatFits:CGSizeMake(w - 2 * pad, CGFLOAT_MAX)].height);
     _hint.frame = CGRectMake(pad, pad, w - 2 * pad, MIN(hintH, MAX(40, h - 34 - 2 * pad - 8)));
     CGFloat y = CGRectGetMaxY(_hint.frame) + 8;
