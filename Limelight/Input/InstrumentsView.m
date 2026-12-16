@@ -81,15 +81,18 @@
     [self addSubview:_gear];
 
     NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:_key];
-    if (saved.length) {
+    if (saved.length && [NSURL URLWithString:saved].host.length) {
         _field.text = saved;
+        _diag.text = [NSString stringWithFormat:@"opening saved %@", saved];
         [self load:saved];
     } else {
+        if (saved.length) [[NSUserDefaults standardUserDefaults] removeObjectForKey:_key];
         // By default, the page on the machine being streamed from. The gear changes the address.
         NSString *def = host.length ? [NSString stringWithFormat:@"http://%@:%ld/", host, (long)port] : @"";
         _field.text = def;
         if (def.length) {
             NSURL *url = [NSURL URLWithString:def];
+            _diag.text = [NSString stringWithFormat:@"opening %@", def];
             if (url) [_web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6]];
             [self showSetup:NO];
         } else {
@@ -112,7 +115,13 @@
     NSString *t = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (![t hasPrefix:@"http://"] && ![t hasPrefix:@"https://"]) t = [@"http://" stringByAppendingString:t];
     NSURL *url = [NSURL URLWithString:t];
-    if (url == nil) return;
+    if (url == nil || url.host.length == 0) {
+        _status.text = [NSString stringWithFormat:@"%@ is not a usable address.", t];
+        _status.hidden = NO;
+        [self showSetup:YES];
+        _status.hidden = NO;
+        return;
+    }
     [[NSUserDefaults standardUserDefaults] setObject:t forKey:_key];
     [_web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6]];
 }
