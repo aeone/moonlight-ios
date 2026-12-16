@@ -78,7 +78,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     GamepadView *_gamepad;
     DeckView *_deck;
     InstrumentsView *_instruments;
-    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments
+    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW companion page (port 8744)
     UISegmentedControl *_modeControl;
     BOOL _halfFolded;     // hinge partly open
     BOOL _manualLaptop;   // the toggle button, for phones without a hinge
@@ -436,7 +436,7 @@ static int gLastRot;
 // The row of buttons at the top of the bottom half: one per thing it can show.
 - (void)updateModeButtonInBounds:(CGRect)full {
     if (_modeControl == nil) {
-        NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill", @"gauge"];
+        NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill", @"gauge", @"shield.lefthalf.filled"];
         NSMutableArray *items = [NSMutableArray array];
         for (NSString *n in icons) [items addObject:[UIImage systemImageNamed:n]];
         _modeControl = [[UISegmentedControl alloc] initWithItems:items];
@@ -463,8 +463,10 @@ static int gLastRot;
     if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
         _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
         [self.view addSubview:_gamepad];
-    } else if (_bottomMode == 3) {
-        _instruments = [[InstrumentsView alloc] initWithHost:self.streamConfig.host];
+    } else if (_bottomMode == 3 || _bottomMode == 4) {
+        _instruments = _bottomMode == 3
+            ? [[InstrumentsView alloc] initWithHost:self.streamConfig.host]
+            : [[InstrumentsView alloc] initWithHost:self.streamConfig.host port:8744 key:@"WowCompanionURL"];
         [self.view addSubview:_instruments];
     } else if (_bottomMode == 2) {
         _deck = [[DeckView alloc] initWithFrame:CGRectZero];

@@ -3,7 +3,6 @@
 #import "InstrumentsView.h"
 @import WebKit;
 
-static NSString *const kURLKey = @"InstrumentsURL";
 
 @interface InstrumentsView () <UITextFieldDelegate>
 @end
@@ -14,10 +13,16 @@ static NSString *const kURLKey = @"InstrumentsURL";
     UIButton *_go;
     UIButton *_gear;
     UILabel *_hint;
+    NSString *_key;
 }
 
 - (instancetype)initWithHost:(NSString *)host {
+    return [self initWithHost:host port:8743 key:@"InstrumentsURL"];
+}
+
+- (instancetype)initWithHost:(NSString *)host port:(NSInteger)port key:(NSString *)key {
     self = [super initWithFrame:CGRectZero];
+    _key = key;
     self.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
     _web = [[WKWebView alloc] initWithFrame:CGRectZero];
     _web.opaque = NO;
@@ -57,13 +62,13 @@ static NSString *const kURLKey = @"InstrumentsURL";
     [_gear addTarget:self action:@selector(gearTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_gear];
 
-    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:kURLKey];
+    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:_key];
     if (saved.length) {
         _field.text = saved;
         [self load:saved];
     } else {
         // By default, the page on the machine being streamed from. The gear changes the address.
-        NSString *def = host.length ? [NSString stringWithFormat:@"http://%@:8743/", host] : @"";
+        NSString *def = host.length ? [NSString stringWithFormat:@"http://%@:%ld/", host, (long)port] : @"";
         _field.text = def;
         if (def.length) {
             NSURL *url = [NSURL URLWithString:def];
@@ -89,7 +94,7 @@ static NSString *const kURLKey = @"InstrumentsURL";
     if (![t hasPrefix:@"http://"] && ![t hasPrefix:@"https://"]) t = [@"http://" stringByAppendingString:t];
     NSURL *url = [NSURL URLWithString:t];
     if (url == nil) return;
-    [[NSUserDefaults standardUserDefaults] setObject:t forKey:kURLKey];
+    [[NSUserDefaults standardUserDefaults] setObject:t forKey:_key];
     [_web loadRequest:[NSURLRequest requestWithURL:url]];
 }
 
