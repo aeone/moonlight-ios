@@ -591,6 +591,11 @@ static CGFloat scaledValue( CGFloat v1, CGFloat min2, CGFloat max2, CGFloat min1
 // screen can ask for portrait in laptop view.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
     UIViewController *front = self.frontViewController;
+    // A navigation controller answers AllButUpsideDown on its own: ask the screen on top instead,
+    // or the stream screen can never get upside-down portrait.
+    while ([front isKindOfClass:[UINavigationController class]] && ((UINavigationController *)front).topViewController != nil) {
+        front = ((UINavigationController *)front).topViewController;
+    }
     return front != nil ? front.supportedInterfaceOrientations : UIInterfaceOrientationMaskAllButUpsideDown;
 }
 #endif
