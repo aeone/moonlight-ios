@@ -256,8 +256,37 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self.view addSubview:_tipLabel];
 }
 
+static NSString *gHingeDbg = @"hinge: no update yet";
+static UILabel *gDbgLabel;
+- (void)updateDebugLabel {
+#if !TARGET_OS_TV
+    if (gDbgLabel == nil) {
+        gDbgLabel = [[UILabel alloc] init];
+        gDbgLabel.numberOfLines = 0;
+        gDbgLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
+        gDbgLabel.textColor = [UIColor yellowColor];
+        gDbgLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+        gDbgLabel.userInteractionEnabled = NO;
+    }
+    NSMutableString *t = [NSMutableString stringWithFormat:@"%@\nlaptop=%d bounds=%@ orient=%ld\n", gHingeDbg, _laptopMode, NSStringFromCGRect(self.view.bounds), (long)self.view.window.windowScene.interfaceOrientation];
+#if defined(__IPHONE_27_1)
+    if (@available(iOS 27.1, *)) {
+        for (UIViewReservedRegion *r in [self.view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind options:UIViewReservedRegionQueryOptionsIncludeInactive]) {
+            [t appendFormat:@"fold %@ active=%d\n", NSStringFromCGRect(r.frame), r.active];
+        }
+    }
+#endif
+    gDbgLabel.text = t;
+    if (gDbgLabel.superview != self.view) [self.view addSubview:gDbgLabel];
+    CGSize sz = [gDbgLabel sizeThatFits:CGSizeMake(self.view.bounds.size.width - 20, 400)];
+    gDbgLabel.frame = CGRectMake(10, self.view.safeAreaInsets.top + 44, sz.width, sz.height);
+    [self.view bringSubviewToFront:gDbgLabel];
+#endif
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self updateDebugLabel];
 
     // Our view can change size mid-stream (rotation, iPad multitasking, or
     // folding and unfolding a foldable like iPhone Duo), so keep the stream
@@ -500,6 +529,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     __weak typeof(self) weakSelf = self;
     UIHingeInteraction *hingeInteraction = [[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
         UIHinge *hinge = update.hinge;
+        gHingeDbg = [NSString stringWithFormat:@"hinge: %@", hinge == nil ? @"nil" : [NSString stringWithFormat:@"status=%ld angle=%.1f", (long)hinge.status, hinge.angle]];
+        [weakSelf updateDebugLabel];
         if (hinge == nil) {
             return;
         }
