@@ -86,6 +86,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
 #if !TARGET_OS_TV
     [[self revealViewController] setPrimaryViewController:self];
+    if (_laptopMode) {
+        [self applyLaptopOrientation];
+    }
 #endif
 }
 
@@ -543,25 +546,44 @@ static UILabel *gDbgLabel;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
+    [self applyLaptopOrientationAttempt:0];
+}
+
+// The hinge can report before this screen is the top of the navigation stack, and UIKit then
+// answers the request with the previous screen's orientations ("None of the requested orientations
+// are supported"). So ask again a moment later, a few times.
+- (void)applyLaptopOrientationAttempt:(int)attempt {
     ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = _laptopMode;
     [_streamView setOnScreenControlsSuppressed:_laptopMode];
     UIWindowScene *scene = self.view.window.windowScene;
     if (scene == nil) {
+        if (attempt < 8) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self applyLaptopOrientationAttempt:attempt + 1];
+            });
+        }
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
-    // Tell UIKit our supported orientations changed first, then ask for the rotation on the
-    // next runloop: it validates the request against the masks it has cached.
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
+    [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+    __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask] errorHandler:^(NSError *error) {
             Log(LOG_W, @"Orientation change failed: %@", error);
-            gHingeDbg = [NSString stringWithFormat:@"orient request failed: %@", error.localizedDescription];
+            gHingeDbg = [NSString stringWithFormat:@"orient request failed (try %d): %@", attempt, error.localizedDescription];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) strongSelf = weakSelf;
+                if (strongSelf == nil || attempt >= 8) return;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [strongSelf applyLaptopOrientationAttempt:attempt + 1];
+                });
+            });
         }];
     });
 }
