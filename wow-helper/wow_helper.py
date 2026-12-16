@@ -39,7 +39,7 @@ def feed(raw_line):
         for k in sorted(PARTS)[:200]:
             del PARTS[k]
 
-KEEP = {"pos", "auras", "party", "quests", "aggro", "bye"}
+KEEP = {"pos", "auras", "party", "quests", "aggro", "bye", "full", "chat", "pad"}
 
 def newest_log(wow):
     best = None
@@ -107,17 +107,37 @@ def snapshot():
                               "done": x.get("done"), "ready": x.get("ready"), "failed": x.get("failed"),
                               "obj": [o.get("t") for o in x.get("obj", [])]} for x in q.get("list", [])]
             out["questFocus"] = q.get("focus")
+        fu = g("full")
+        if fu and isinstance(fu.get("bags"), dict):
+            b = fu["bags"]
+            out["bags"] = {"free": b.get("free"), "total": b.get("total"),
+                           "bags": [{k: x.get(k) for k in ("bag", "slots", "free", "name")} for x in b.get("bags", [])],
+                           "items": [{k: x.get(k) for k in ("bag", "slot", "id", "name", "count", "quality", "itype", "isub", "ilvl", "locked", "bound", "quest")}
+                                     for x in b.get("items", [])]}
+            out["bagsAge"] = age("full")
+        ch = g("chat")
+        if ch and isinstance(ch.get("chat"), dict):
+            out["chat"] = ch["chat"].get("lines", [])[-120:]
+            out["chatCan"] = ch["chat"].get("can")
         return out
+
+def raw(t):
+    with LOCK:
+        return STATE.get(t, {}).get("doc")
 
 PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>WoW companion</title><style>
+#tabs{display:flex;border-bottom:1px solid #3a3022}#tabs button{flex:1;padding:9px;background:none;border:0;color:#9a8e74;font:inherit}#tabs button.on{color:#f2c75c;border-bottom:2px solid #d4a94a}
+.g{display:flex;flex-wrap:wrap;gap:3px;padding:6px 12px}.it{width:44px;height:44px;border:1px solid #3a3022;border-radius:4px;font-size:10px;overflow:hidden;position:relative;background:#1d1812}.it i{position:absolute;right:2px;bottom:0;font-style:normal;color:#fff;font-size:11px}
+.ch{padding:2px 12px;font-size:14px}
 body{margin:0;background:#14110d;color:#e8dcc0;font:15px -apple-system,system-ui,sans-serif}
 h2{margin:10px 12px 4px;font-size:13px;color:#d4a94a;text-transform:uppercase;letter-spacing:.08em}
 #top{padding:10px 12px;border-bottom:1px solid #3a3022;font-size:17px;color:#f2c75c}
 .row{padding:3px 12px;display:flex;justify-content:space-between;gap:8px}.dim{color:#9a8e74}.bad{color:#e06b5a}.ok{color:#8fcf7a}
 .q{padding:4px 12px}.q b{font-weight:600}.o{margin-left:12px;color:#bdb193;font-size:14px}
 .cols{display:flex;flex-wrap:wrap}.cols>div{flex:1 1 260px;min-width:0}
-</style><div id=top>connecting…</div><div class=cols><div id=a></div><div id=b></div></div>
+</style><div id=top>connecting…</div><div id=tabs><button data-t=info class=on>Info</button><button data-t=bags>Bags</button><button data-t=chat>Chat</button></div>
+<div id=info class=cols><div id=a></div><div id=b></div></div><div id=bags hidden></div><div id=chat hidden></div>
 <script>
 const C={DRUID:'#ff7c0a',PRIEST:'#fff',WARRIOR:'#c69b6d',MAGE:'#3fc7eb',ROGUE:'#fff468',HUNTER:'#aad372',PALADIN:'#f48cba',SHAMAN:'#0070dd',WARLOCK:'#8788ee'};
 const t=s=>s==null?'':s<0?'0s':s>=3600?Math.round(s/3600)+'h':s>=60?Math.round(s/60)+'m':s+'s';
@@ -129,8 +149,12 @@ a+='<h2>Buffs</h2>'+((s.buffs||[]).map(x=>`<div class=row><span>${e(x.n)}</span>
 a+='<h2>Debuffs</h2>'+((s.debuffs||[]).map(x=>`<div class="row bad"><span>${e(x.n)}</span><span>${t(x.left)}</span></div>`).join('')||'<div class="row dim">none</div>');
 a+='<h2>Party</h2>'+((s.party||[]).map(x=>`<div class=row><span style="color:${C[x.c]||'#fff'}">${e(x.n)}${x.off?' <span class=dim>(offline)</span>':''}${x.dead?' <span class=bad>dead</span>':''}</span><span class=dim>${e(x.role||'')} ${x.lv||''}</span></div>`).join('')||'<div class="row dim">solo</div>');
 let b='<h2>Quests</h2>'+((s.quests||[]).map(q=>`<div class=q><b class="${q.ready||q.done?'ok':q.failed?'bad':''}">${e(q.title)}</b> <span class=dim>${q.lv||''}</span>${(q.obj||[]).map(o=>`<div class=o>${e(o)}</div>`).join('')}</div>`).join('')||'<div class="row dim">none</div>');
+const Q=['#9d9d9d','#fff','#1eff00','#0070dd','#a335ee','#ff8000'];
+const bg=s.bags;document.getElementById('bags').innerHTML=bg?`<h2>Bags ${bg.total-bg.free}/${bg.total}</h2><div class=g>`+bg.items.map(i=>`<div class=it style="border-color:${Q[i.quality]||'#3a3022'}" title="${e(i.name)}">${e((i.name||'#'+i.id).slice(0,14))}${i.count>1?`<i>${i.count}</i>`:''}</div>`).join('')+'</div>':'<div class="row dim">no bag data yet</div>';
+document.getElementById('chat').innerHTML=(s.chat||[]).map(l=>`<div class=ch>${e(typeof l==='string'?l:(l.n?l.n+': ':'')+(l.m||l.t||l.msg||JSON.stringify(l)))}</div>`).join('')||'<div class="row dim">no chat yet</div>';
 document.getElementById('a').innerHTML=a;document.getElementById('b').innerHTML=b;}
 catch(x){document.getElementById('top').textContent='helper not reachable'}}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x==b));for(const id of ['info','bags','chat'])document.getElementById(id).hidden=id!=b.dataset.t});
 tick();setInterval(tick,1000);
 </script>"""
 
@@ -138,6 +162,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.split('?')[0] == '/state.json':
             body, ct = json.dumps(snapshot()).encode(), 'application/json'
+        elif self.path.startswith('/raw/') and self.path.endswith('.json'):
+            body, ct = json.dumps(raw(self.path[5:-5])).encode(), 'application/json'
         elif self.path.split('?')[0] in ('/', '/index.html'):
             body, ct = PAGE.encode(), 'text/html; charset=utf-8'
         else:
