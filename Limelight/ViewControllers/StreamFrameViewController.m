@@ -256,9 +256,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self.view addSubview:_tipLabel];
 }
 
+static int gHalf;            // 1: layout drawn upside down (forced portrait lands the wrong way up)
 static BOOL gRot;            // laptop layout drawn rotated a quarter turn (fold runs up and down in the interface)
 static CGRect gLastStream;
-static BOOL gLastRot;
+static int gLastRot;
 static NSString *gHingeDbg = @"hinge: no update yet";
 static UILabel *gDbgLabel;
 - (void)updateDebugLabel {
@@ -293,6 +294,13 @@ static UILabel *gDbgLabel;
 // interface's left edge.
 - (void)place:(UIView *)v rect:(CGRect)r {
     v.transform = CGAffineTransformIdentity;
+    if (gHalf && _laptopMode && !gRot) {
+        CGSize S = self.view.bounds.size;
+        v.bounds = CGRectMake(0, 0, r.size.width, r.size.height);
+        v.center = CGPointMake(S.width - CGRectGetMidX(r), S.height - CGRectGetMidY(r));
+        v.transform = CGAffineTransformMakeRotation(M_PI);
+        return;
+    }
     if (!(gRot && _laptopMode)) {
         v.frame = r;
         return;
@@ -323,16 +331,16 @@ static UILabel *gDbgLabel;
 #endif
     BOOL rot = gRot && _laptopMode;
     if (_scrollView != nil) {
-        if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != rot) {
-            gLastStream = bounds; gLastRot = rot;
+        if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != (rot ? 1 : (gHalf && _laptopMode ? 2 : 0))) {
+            gLastStream = bounds; gLastRot = (rot ? 1 : (gHalf && _laptopMode ? 2 : 0));
             [_scrollView setZoomScale:1.0f animated:NO];
             [self place:_scrollView rect:bounds];
             _streamView.frame = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
             _scrollView.contentSize = bounds.size;
         }
     }
-    else if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != rot) {
-        gLastStream = bounds; gLastRot = rot;
+    else if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != (rot ? 1 : (gHalf && _laptopMode ? 2 : 0))) {
+        gLastStream = bounds; gLastRot = (rot ? 1 : (gHalf && _laptopMode ? 2 : 0));
         [self place:_streamView rect:bounds];
     }
 
@@ -378,12 +386,12 @@ static UILabel *gDbgLabel;
     [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
     CGFloat px = pane.origin.x;
     CGFloat top = pane.origin.y;
-    CGFloat bottomH = pane.size.height - (!gRot && CGRectGetMaxY(pane) >= full.size.height - 1 ? self.view.safeAreaInsets.bottom : 0);
+    CGFloat bottomH = pane.size.height - (!gRot && !gHalf && CGRectGetMaxY(pane) >= full.size.height - 1 ? self.view.safeAreaInsets.bottom : 0);
     CGFloat w = pane.size.width;
     [self updateModeButtonInBounds:full];
     // Slim bar at the top of the companion pane holds the mode switcher
     CGFloat barH = 38;
-    [self place:_modeButton rect:CGRectMake(px + w - 52 - (!gRot && CGRectGetMaxX(pane) >= full.size.width - 1 ? self.view.safeAreaInsets.right : 0), top + 3, 44, 32)];
+    [self place:_modeButton rect:CGRectMake(px + w - 52 - (!gRot && !gHalf && CGRectGetMaxX(pane) >= full.size.width - 1 ? self.view.safeAreaInsets.right : 0), top + 3, 44, 32)];
     top += barH;
     bottomH -= barH;
     if (_gamepad != nil || _deck != nil || _instruments != nil) {
@@ -407,6 +415,7 @@ static UILabel *gDbgLabel;
 // right. Nothing interactive sits on the fold. Without a fold: top half and bottom half.
 - (void)laptopSplitOfBounds:(CGRect)full stream:(CGRect *)stream pane:(CGRect *)pane {
     gRot = NO;
+    gHalf = (self.view.window.windowScene.interfaceOrientation == UIInterfaceOrientationPortrait) ? 1 : 0;
     CGFloat half = floor(full.size.height / 2);
     *stream = CGRectMake(0, 0, full.size.width, half);
     *pane = CGRectMake(0, half, full.size.width, full.size.height - half);
@@ -416,8 +425,14 @@ static UILabel *gDbgLabel;
             CGRect f = r.frame;
             if (CGRectIsEmpty(f)) continue;
             if (f.size.width >= f.size.height) {
-                *stream = CGRectMake(0, 0, full.size.width, floor(f.origin.y));
-                *pane = CGRectMake(0, ceil(CGRectGetMaxY(f)), full.size.width, full.size.height - ceil(CGRectGetMaxY(f)));
+                if (gHalf) {
+                    CGFloat H = full.size.height;
+                    *stream = CGRectMake(0, 0, full.size.width, floor(H - CGRectGetMaxY(f)));
+                    *pane = CGRectMake(0, ceil(H - f.origin.y), full.size.width, H - ceil(H - f.origin.y));
+                } else {
+                    *stream = CGRectMake(0, 0, full.size.width, floor(f.origin.y));
+                    *pane = CGRectMake(0, ceil(CGRectGetMaxY(f)), full.size.width, full.size.height - ceil(CGRectGetMaxY(f)));
+                }
             } else {
                 // Fold runs up and down in the interface: lay out in the turned space, stream first
                 gRot = YES;
@@ -528,7 +543,7 @@ static UILabel *gDbgLabel;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -538,7 +553,7 @@ static UILabel *gDbgLabel;
     if (scene == nil) {
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
     // Tell UIKit our supported orientations changed first, then ask for the rotation on the
     // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
