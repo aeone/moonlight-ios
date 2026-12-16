@@ -62,8 +62,16 @@ static NSString *const kURLKey = @"InstrumentsURL";
         _field.text = saved;
         [self load:saved];
     } else {
-        _field.text = host.length ? [NSString stringWithFormat:@"http://%@:8743/", host] : @"";
-        [self showSetup:YES];
+        // By default, the page on the machine being streamed from. The gear changes the address.
+        NSString *def = host.length ? [NSString stringWithFormat:@"http://%@:8743/", host] : @"";
+        _field.text = def;
+        if (def.length) {
+            NSURL *url = [NSURL URLWithString:def];
+            if (url) [_web loadRequest:[NSURLRequest requestWithURL:url]];
+            [self showSetup:NO];
+        } else {
+            [self showSetup:YES];
+        }
     }
     return self;
 }
