@@ -72,6 +72,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments
     UIButton *_modeButton;
     UIButton *_laptopButton;
+    BOOL _hasHinge;
 #endif
     
 #if !TARGET_OS_TV
@@ -303,12 +304,17 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _laptopButton.layer.cornerRadius = 16;
         [_laptopButton addTarget:self action:@selector(toggleLaptopMode) forControlEvents:UIControlEventTouchUpInside];
         [self.view addSubview:_laptopButton];
+        _hasHinge = NO;
 #if defined(__IPHONE_27_1)
         if (@available(iOS 27.1, *)) {
             [self observeHinge];
+            _hasHinge = YES;
         }
 #endif
     }
+    // The manual toggle is only a fallback for devices without hinge detection;
+    // on a foldable the laptop view comes and goes with the fold.
+    _laptopButton.hidden = _hasHinge && ![[NSProcessInfo processInfo].arguments containsObject:@"-laptopPreview"];
     _laptopButton.frame = CGRectMake(full.size.width - 44 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_laptopButton];
 
@@ -435,7 +441,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 // In laptop view the hinge has to run horizontally, which on a book-style fold
 // means holding it portrait, so allow and request portrait; otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -445,7 +451,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (scene == nil) {
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
     // Tell UIKit our supported orientations changed first, then ask for the rotation on the
     // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
