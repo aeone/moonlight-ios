@@ -38,11 +38,12 @@ def feed(raw_line):
                     old = STATE.get("full", {}).get("doc", {})
                     doc = {**old, **{k: v for k, v in doc.items() if k not in ("type", "v")}}
                     doc["type"] = "full"
-                STATE[t] = {"doc": doc, "at": time.time()}
+                STATE[t] = {"doc": doc, "at": time.time(), "n": next(SEQ)}
     if len(PARTS) > 400:           # drop the oldest unfinished documents
         for k in sorted(PARTS)[:200]:
             del PARTS[k]
 
+SEQ = __import__("itertools").count()   # document order, so a replayed old "bye" is not newer than later documents
 KEEP = {"pos", "auras", "party", "quests", "aggro", "bye", "full", "chat", "pad"}
 
 def newest_log(wow):
@@ -94,7 +95,8 @@ def snapshot():
         age = lambda t: round(time.time() - STATE[t]["at"], 1) if t in STATE else None
         pos, au, pa, qu = g("pos"), g("auras"), g("party"), g("quests")
         out = {"log": LOGINFO["path"], "loggedOut": "bye" in STATE and
-               STATE["bye"]["at"] >= max([STATE[k]["at"] for k in STATE if k != "bye"] or [0])}
+               STATE["bye"]["n"] > max([STATE[k]["n"] for k in STATE if k != "bye"] or [-1]) and
+               (age("auras") is None or age("auras") > 60)}   # live auras mean the game is running (the add-on also says bye on reloads)
         if pos: out["map"] = pos.get("map"); out["posAge"] = age("pos")
         if au:
             now = au.get("now", 0)
@@ -131,15 +133,15 @@ def raw(t):
 
 PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>WoW companion</title><style>
-#tabs{display:flex;border-bottom:1px solid #3a3022}#tabs button{flex:1;padding:9px;background:none;border:0;color:#9a8e74;font:inherit}#tabs button.on{color:#f2c75c;border-bottom:2px solid #d4a94a}
+#tabs{display:flex;border-bottom:1px solid #3a3022}#tabs button{flex:1;padding:6px;background:none;border:0;color:#9a8e74;font:inherit}#tabs button.on{color:#f2c75c;border-bottom:2px solid #d4a94a}
 .g{display:flex;flex-wrap:wrap;gap:3px;padding:6px 12px}.it{width:44px;height:44px;border:1px solid #3a3022;border-radius:4px;font-size:10px;overflow:hidden;position:relative;background:#1d1812}.it i{position:absolute;right:2px;bottom:0;font-style:normal;color:#fff;font-size:11px}
-.ch{padding:2px 12px;font-size:14px}
-body{margin:0;background:#14110d;color:#e8dcc0;font:15px -apple-system,system-ui,sans-serif}
+.ch{padding:1px 12px;font-size:12px}
+body{margin:0;background:#14110d;color:#e8dcc0;font:13px -apple-system,system-ui,sans-serif}
 h2{margin:10px 12px 4px;font-size:13px;color:#d4a94a;text-transform:uppercase;letter-spacing:.08em}
-#top{padding:10px 12px;border-bottom:1px solid #3a3022;font-size:17px;color:#f2c75c}
+#top{padding:6px 12px;border-bottom:1px solid #3a3022;font-size:14px;color:#f2c75c}
 .row{padding:3px 12px;display:flex;justify-content:space-between;gap:8px}.dim{color:#9a8e74}.bad{color:#e06b5a}.ok{color:#8fcf7a}
 .q{padding:4px 12px}.q b{font-weight:600}.o{margin-left:12px;color:#bdb193;font-size:14px}
-.cols{display:flex;flex-wrap:wrap}.cols>div{flex:1 1 260px;min-width:0}
+[hidden]{display:none!important}.cols{display:flex;flex-wrap:wrap}.cols>div{flex:1 1 260px;min-width:0}
 </style><div id=top>connecting…</div><div id=tabs><button data-t=info class=on>Info</button><button data-t=bags>Bags</button><button data-t=chat>Chat</button></div>
 <div id=info class=cols><div id=a></div><div id=b></div></div><div id=bags hidden></div><div id=chat hidden></div>
 <script>
