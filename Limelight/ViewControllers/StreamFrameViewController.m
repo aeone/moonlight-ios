@@ -546,7 +546,9 @@ static UILabel *gDbgLabel;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
+    // Always landscape: forcing portrait on the Duo's inner display gives a small portrait window with
+    // black bars. The laptop layout is drawn a quarter turn instead (see place:rect:).
+    return UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -557,7 +559,7 @@ static UILabel *gDbgLabel;
 // answers the request with the previous screen's orientations ("None of the requested orientations
 // are supported"). So ask again a moment later, a few times.
 - (void)applyLaptopOrientationAttempt:(int)attempt {
-    ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = _laptopMode;
+    ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = NO;
     [_streamView setOnScreenControlsSuppressed:_laptopMode];
     UIWindowScene *scene = self.view.window.windowScene;
     if (scene == nil) {
@@ -570,7 +572,7 @@ static UILabel *gDbgLabel;
     }
     // Upside-down portrait is the right way up for the Duo held laptop-style; if iOS keeps refusing
     // it, settle for plain portrait and turn the layout round ourselves (gHalf).
-    UIInterfaceOrientationMask mask = _laptopMode ? (attempt < 3 ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskPortrait) : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = UIInterfaceOrientationMaskLandscape;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
