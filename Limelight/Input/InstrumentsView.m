@@ -51,7 +51,7 @@
     _diag = [[UILabel alloc] init];
     _diag.numberOfLines = 3;
     _diag.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-    _diag.textColor = [UIColor colorWithWhite:0.6 alpha:1];
+    _diag.textColor = [UIColor colorWithRed:1 green:0.85 blue:0.3 alpha:1];
     _diag.userInteractionEnabled = NO;
     [self addSubview:_diag];
 
@@ -163,7 +163,7 @@
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height, pad = 12;
     _web.frame = self.bounds;
     _gear.frame = CGRectMake(w - 28 - 8, 8, 28, 28);
-    _diag.frame = CGRectMake(8, h - 44, w - 16, 40);
+    _diag.frame = CGRectMake(8, 4, w - 56, 44);
     CGFloat hintH = ceil([_hint sizeThatFits:CGSizeMake(w - 2 * pad, CGFLOAT_MAX)].height);
     _hint.frame = CGRectMake(pad, pad, w - 2 * pad, MIN(hintH, MAX(40, h - 34 - 2 * pad - 8)));
     CGFloat y = CGRectGetMaxY(_hint.frame) + 8;
