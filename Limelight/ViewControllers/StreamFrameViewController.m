@@ -360,9 +360,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     *pane = CGRectMake(0, half, full.size.width, full.size.height - half);
 #if defined(__IPHONE_27_1)
     if (@available(iOS 27.1, *)) {
-        for (UIViewReservedRegion *r in [self.view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) {
+        for (UIViewReservedRegion *r in [self.view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind options:UIViewReservedRegionQueryOptionsIncludeInactive]) {
             CGRect f = r.frame;
-            if (!r.active || CGRectIsEmpty(f)) continue;
+            if (CGRectIsEmpty(f)) continue;
             if (f.size.width >= f.size.height) {
                 *stream = CGRectMake(0, 0, full.size.width, floor(f.origin.y));
                 *pane = CGRectMake(0, ceil(CGRectGetMaxY(f)), full.size.width, full.size.height - ceil(CGRectGetMaxY(f)));
@@ -470,7 +470,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -480,7 +480,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (scene == nil) {
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
     // Tell UIKit our supported orientations changed first, then ask for the rotation on the
     // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
