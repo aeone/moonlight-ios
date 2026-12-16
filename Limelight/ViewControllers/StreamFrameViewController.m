@@ -366,9 +366,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             if (f.size.width >= f.size.height) {
                 *stream = CGRectMake(0, 0, full.size.width, floor(f.origin.y));
                 *pane = CGRectMake(0, ceil(CGRectGetMaxY(f)), full.size.width, full.size.height - ceil(CGRectGetMaxY(f)));
-            } else {
-                *stream = CGRectMake(0, 0, floor(f.origin.x), full.size.height);
-                *pane = CGRectMake(ceil(CGRectGetMaxX(f)), 0, full.size.width - ceil(CGRectGetMaxX(f)), full.size.height);
             }
             break;
         }
@@ -473,7 +470,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -483,7 +480,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (scene == nil) {
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
     // Tell UIKit our supported orientations changed first, then ask for the rotation on the
     // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
