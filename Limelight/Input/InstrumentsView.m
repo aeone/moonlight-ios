@@ -28,8 +28,8 @@ static NSString *const kURLKey = @"InstrumentsURL";
     _hint = [[UILabel alloc] init];
     _hint.numberOfLines = 0;
     _hint.textColor = [UIColor colorWithWhite:0.7 alpha:1];
-    _hint.font = [UIFont systemFontOfSize:13];
-    _hint.text = @"Address of the instruments page. On the PC, open SC Telemetry Deck > Options > Tablet / phone, allow local network access, and paste the address shown there (it includes a token).";
+    _hint.font = [UIFont systemFontOfSize:14];
+    _hint.text = @"Instruments shows a web page from your PC in this half, such as the Star Citizen telemetry deck.\n\nOn the PC, open SC Telemetry Deck > Options > Tablet / phone, allow local network access, then tap the box below and enter the address shown there (it includes a token), and tap Open.";
     [self addSubview:_hint];
 
     _field = [[UITextField alloc] init];
@@ -72,7 +72,8 @@ static NSString *const kURLKey = @"InstrumentsURL";
     _field.hidden = _go.hidden = _hint.hidden = !on;
     _web.hidden = on;
     _gear.hidden = on;
-    if (on) [_field becomeFirstResponder]; else [_field resignFirstResponder];
+    // The keyboard comes up only when the address box is tapped, so the explanation stays readable
+    if (!on) [_field resignFirstResponder];
 }
 
 - (void)load:(NSString *)text {
@@ -98,7 +99,8 @@ static NSString *const kURLKey = @"InstrumentsURL";
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height, pad = 12;
     _web.frame = self.bounds;
     _gear.frame = CGRectMake(w - 28 - 8, 8, 28, 28);
-    _hint.frame = CGRectMake(pad, pad, w - 2 * pad, MIN(70, h * 0.3));
+    CGFloat hintH = ceil([_hint sizeThatFits:CGSizeMake(w - 2 * pad, CGFLOAT_MAX)].height);
+    _hint.frame = CGRectMake(pad, pad, w - 2 * pad, MIN(hintH, MAX(40, h - 34 - 2 * pad - 8)));
     CGFloat y = CGRectGetMaxY(_hint.frame) + 8;
     _go.frame = CGRectMake(w - pad - 56, y, 56, 34);
     _field.frame = CGRectMake(pad, y, w - 2 * pad - 62, 34);
