@@ -418,7 +418,7 @@ static UILabel *gDbgLabel;
 // right. Nothing interactive sits on the fold. Without a fold: top half and bottom half.
 - (void)laptopSplitOfBounds:(CGRect)full stream:(CGRect *)stream pane:(CGRect *)pane {
     gRot = NO;
-    gHalf = (self.view.window.windowScene.interfaceOrientation == UIInterfaceOrientationPortrait) ? 1 : 0;
+    gHalf = 0; // no 180 flip: the screen itself is upside-down portrait
     CGFloat half = floor(full.size.height / 2);
     *stream = CGRectMake(0, 0, full.size.width, half);
     *pane = CGRectMake(0, half, full.size.width, full.size.height - half);
@@ -546,7 +546,8 @@ static UILabel *gDbgLabel;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
+    // Half-folded: upside-down portrait only (the right way up for the Duo held laptop-style)
+    return _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -570,7 +571,7 @@ static UILabel *gDbgLabel;
     }
     // Upside-down portrait is the right way up for the Duo held laptop-style; if iOS keeps refusing
     // it, settle for plain portrait and turn the layout round ourselves (gHalf).
-    UIInterfaceOrientationMask mask = _laptopMode ? (attempt < 3 ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskPortrait) : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
