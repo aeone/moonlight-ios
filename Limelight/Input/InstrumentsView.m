@@ -4,7 +4,7 @@
 @import WebKit;
 
 
-@interface InstrumentsView () <UITextFieldDelegate>
+@interface InstrumentsView () <UITextFieldDelegate, WKNavigationDelegate>
 @end
 
 @implementation InstrumentsView {
@@ -14,6 +14,8 @@
     UIButton *_gear;
     UILabel *_hint;
     NSString *_key;
+    UILabel *_status;
+    BOOL _triedFallback;
 }
 
 - (instancetype)initWithHost:(NSString *)host {
@@ -25,6 +27,7 @@
     _key = key;
     self.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
     _web = [[WKWebView alloc] initWithFrame:CGRectZero];
+    _web.navigationDelegate = self;
     _web.opaque = NO;
     _web.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
     _web.scrollView.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
@@ -36,6 +39,13 @@
     _hint.font = [UIFont systemFontOfSize:14];
     _hint.text = @"Instruments shows a web page from your PC in this half, such as the Star Citizen telemetry deck.\n\nOn the PC, open SC Telemetry Deck > Options > Tablet / phone, allow local network access, then tap the box below and enter the address shown there (it includes a token), and tap Open.";
     [self addSubview:_hint];
+
+    _status = [[UILabel alloc] init];
+    _status.numberOfLines = 0;
+    _status.textColor = [UIColor colorWithRed:1 green:0.55 blue:0.5 alpha:1];
+    _status.font = [UIFont systemFontOfSize:13];
+    _status.hidden = YES;
+    [self addSubview:_status];
 
     _field = [[UITextField alloc] init];
     _field.borderStyle = UITextBorderStyleRoundedRect;
@@ -72,7 +82,7 @@
         _field.text = def;
         if (def.length) {
             NSURL *url = [NSURL URLWithString:def];
-            if (url) [_web loadRequest:[NSURLRequest requestWithURL:url]];
+            if (url) [_web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6]];
             [self showSetup:NO];
         } else {
             [self showSetup:YES];
@@ -95,10 +105,32 @@
     NSURL *url = [NSURL URLWithString:t];
     if (url == nil) return;
     [[NSUserDefaults standardUserDefaults] setObject:t forKey:_key];
-    [_web loadRequest:[NSURLRequest requestWithURL:url]];
+    [_web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6]];
+}
+
+- (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)error {
+    [self navFailed:error url:w.URL ?: nil];
+}
+- (void)webView:(WKWebView *)w didFailNavigation:(WKNavigation *)n withError:(NSError *)error {
+    [self navFailed:error url:w.URL ?: nil];
+}
+- (void)navFailed:(NSError *)error url:(NSURL *)url {
+    if (error.code == NSURLErrorCancelled) return;
+    if (self.fallbackURL.length && !_triedFallback) {
+        _triedFallback = YES;
+        _field.text = self.fallbackURL;
+        [self load:self.fallbackURL];
+        return;
+    }
+    _status.text = [NSString stringWithFormat:@"Couldn't open %@\n%@\nTap the box to change the address, then Open.", _field.text, error.localizedDescription];
+    _status.hidden = NO;
+    [self showSetup:YES];
+    _status.hidden = NO;
 }
 
 - (void)openTapped {
+    _status.hidden = YES;
+    _triedFallback = YES;
     if (_field.text.length == 0) return;
     [self load:_field.text];
     [self showSetup:NO];
@@ -115,6 +147,7 @@
     CGFloat hintH = ceil([_hint sizeThatFits:CGSizeMake(w - 2 * pad, CGFLOAT_MAX)].height);
     _hint.frame = CGRectMake(pad, pad, w - 2 * pad, MIN(hintH, MAX(40, h - 34 - 2 * pad - 8)));
     CGFloat y = CGRectGetMaxY(_hint.frame) + 8;
+    _status.frame = CGRectMake(pad, y + 42, w - 2 * pad, 90);
     _go.frame = CGRectMake(w - pad - 56, y, 56, 34);
     _field.frame = CGRectMake(pad, y, w - 2 * pad - 62, 34);
 }

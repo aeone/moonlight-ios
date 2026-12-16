@@ -473,6 +473,7 @@ static int gLastRot;
         _instruments = _bottomMode == 3
             ? [[InstrumentsView alloc] initWithHost:self.streamConfig.host]
             : [[InstrumentsView alloc] initWithHost:self.streamConfig.host port:8744 key:@"WowCompanionURL"];
+        if (_bottomMode == 4) _instruments.fallbackURL = @"http://100.117.150.48:8744/";
         [self.view addSubview:_instruments];
     } else if (_bottomMode == 2) {
         _deck = [[DeckView alloc] initWithFrame:CGRectZero];
