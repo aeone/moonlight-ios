@@ -137,7 +137,9 @@
     NSString *u = w.URL.absoluteString ?: @"";
     _diag.text = [NSString stringWithFormat:@"loaded %@", u];
     [w evaluateJavaScript:@"document.body ? document.body.innerText.length + ' chars: ' + document.body.innerText.slice(0,60).replace(/\\n/g,' ') : 'no body'" completionHandler:^(id res, NSError *err) {
+        BOOL ok = !err && [res isKindOfClass:NSString.class] && ![(NSString *)res hasPrefix:@"0 chars"] && ![(NSString *)res isEqualToString:@"no body"];
         self->_diag.text = [NSString stringWithFormat:@"loaded %@\n%@", u, err ? err.localizedDescription : res];
+        self->_diag.hidden = ok;   // only keep the line when the page came up empty
     }];
 }
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)error {
