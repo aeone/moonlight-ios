@@ -326,8 +326,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     CGFloat w = full.size.width;
     [self updateModeButtonInBounds:full];
     // Slim bar at the top of the bottom half holds the mode switcher
-    CGFloat barH = 38;
-    _modeButton.frame = CGRectMake(w - 52 - self.view.safeAreaInsets.right, top + 3, 44, 32);
+    // (a margin first: the fold sits at the top edge of this half)
+    CGFloat barH = 38 + 12;
+    _modeButton.frame = CGRectMake(w - 52 - self.view.safeAreaInsets.right, top + 15, 44, 32);
     top += barH;
     bottomH -= barH;
     if (_gamepad != nil || _deck != nil || _instruments != nil) {
@@ -439,9 +440,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 // In laptop view the hinge has to run horizontally, which on a book-style fold
-// means holding it portrait, so allow and request portrait; otherwise back to landscape.
+// means holding it however the fold is: follow gravity in every orientation, so the stream
+// is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -451,7 +453,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (scene == nil) {
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
     // Tell UIKit our supported orientations changed first, then ask for the rotation on the
     // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
