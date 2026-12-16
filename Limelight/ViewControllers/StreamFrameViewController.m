@@ -546,7 +546,7 @@ static UILabel *gDbgLabel;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -568,7 +568,9 @@ static UILabel *gDbgLabel;
         }
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    // Upside-down portrait is the right way up for the Duo held laptop-style; if iOS keeps refusing
+    // it, settle for plain portrait and turn the layout round ourselves (gHalf).
+    UIInterfaceOrientationMask mask = _laptopMode ? (attempt < 3 ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskPortrait) : UIInterfaceOrientationMaskLandscape;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
@@ -579,6 +581,7 @@ static UILabel *gDbgLabel;
             gHingeDbg = [NSString stringWithFormat:@"orient request failed (try %d): %@", attempt, error.localizedDescription];
             dispatch_async(dispatch_get_main_queue(), ^{
                 typeof(self) strongSelf = weakSelf;
+                [strongSelf updateDebugLabel];
                 if (strongSelf == nil || attempt >= 8) return;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [strongSelf applyLaptopOrientationAttempt:attempt + 1];
