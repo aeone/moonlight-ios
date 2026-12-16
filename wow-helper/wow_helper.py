@@ -149,7 +149,8 @@ const C={DRUID:'#ff7c0a',PRIEST:'#fff',WARRIOR:'#c69b6d',MAGE:'#3fc7eb',ROGUE:'#
 const t=s=>s==null?'':s<0?'0s':s>=3600?Math.round(s/3600)+'h':s>=60?Math.round(s/60)+'m':s+'s';
 const e=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 async function tick(){try{const s=await (await fetch('state.json')).json();const m=s.map||{};
-document.getElementById('top').innerHTML=s.loggedOut?'Logged out':e(m.zone||'—')+(m.subzone?' · '+e(m.subzone):'')+(m.x!=null?` <span class=dim>${(m.x*100).toFixed(1)}, ${(m.y*100).toFixed(1)}</span>`:'');
+const stale=s.loggedOut||(s.aurasAge||0)>120;document.body.style.opacity=stale?.55:1;
+document.getElementById('top').innerHTML=s.loggedOut?'Not in game <span class=dim>(last data '+Math.round((s.aurasAge||0)/60)+' min ago)</span>':e(m.zone||'—')+(m.subzone?' · '+e(m.subzone):'')+(m.x!=null?` <span class=dim>${(m.x*100).toFixed(1)}, ${(m.y*100).toFixed(1)}</span>`:'');
 let a='';
 a+='<h2>Buffs</h2>'+((s.buffs||[]).map(x=>`<div class=row><span>${e(x.n)}</span><span class=dim>${t(x.left==null?null:x.left-Math.round(s.aurasAge||0))}</span></div>`).join('')||'<div class="row dim">none</div>');
 a+='<h2>Debuffs</h2>'+((s.debuffs||[]).map(x=>`<div class="row bad"><span>${e(x.n)}</span><span>${t(x.left)}</span></div>`).join('')||'<div class="row dim">none</div>');
