@@ -256,6 +256,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self.view addSubview:_tipLabel];
 }
 
+static BOOL gRot;            // laptop layout drawn rotated a quarter turn (fold runs up and down in the interface)
+static CGRect gLastStream;
+static BOOL gLastRot;
 static NSString *gHingeDbg = @"hinge: no update yet";
 static UILabel *gDbgLabel;
 - (void)updateDebugLabel {
@@ -284,6 +287,22 @@ static UILabel *gDbgLabel;
 #endif
 }
 
+// Put a view at a rect of the laptop layout. Normally that is the rect itself; when the interface
+// is landscape but the fold runs up and down (the phone is held laptop-style while iOS keeps the
+// screen landscape), the layout is drawn in a space a quarter turn round: its top is the
+// interface's left edge.
+- (void)place:(UIView *)v rect:(CGRect)r {
+    v.transform = CGAffineTransformIdentity;
+    if (!(gRot && _laptopMode)) {
+        v.frame = r;
+        return;
+    }
+    CGFloat H = self.view.bounds.size.height;
+    v.bounds = CGRectMake(0, 0, r.size.width, r.size.height);
+    v.center = CGPointMake(CGRectGetMidY(r), H - CGRectGetMidX(r));
+    v.transform = CGAffineTransformMakeRotation(-M_PI_2);
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self updateDebugLabel];
@@ -302,16 +321,19 @@ static UILabel *gDbgLabel;
         bounds = streamRect;
     }
 #endif
+    BOOL rot = gRot && _laptopMode;
     if (_scrollView != nil) {
-        if (!CGRectEqualToRect(_scrollView.frame, bounds)) {
+        if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != rot) {
+            gLastStream = bounds; gLastRot = rot;
             [_scrollView setZoomScale:1.0f animated:NO];
-            _scrollView.frame = bounds;
-            _streamView.frame = bounds;
+            [self place:_scrollView rect:bounds];
+            _streamView.frame = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
             _scrollView.contentSize = bounds.size;
         }
     }
-    else if (!CGRectEqualToRect(_streamView.frame, bounds)) {
-        _streamView.frame = bounds;
+    else if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != rot) {
+        gLastStream = bounds; gLastRot = rot;
+        [self place:_streamView rect:bounds];
     }
 
     _stageLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
@@ -356,17 +378,17 @@ static UILabel *gDbgLabel;
     [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
     CGFloat px = pane.origin.x;
     CGFloat top = pane.origin.y;
-    CGFloat bottomH = pane.size.height - (CGRectGetMaxY(pane) >= full.size.height - 1 ? self.view.safeAreaInsets.bottom : 0);
+    CGFloat bottomH = pane.size.height - (!gRot && CGRectGetMaxY(pane) >= full.size.height - 1 ? self.view.safeAreaInsets.bottom : 0);
     CGFloat w = pane.size.width;
     [self updateModeButtonInBounds:full];
     // Slim bar at the top of the companion pane holds the mode switcher
     CGFloat barH = 38;
-    _modeButton.frame = CGRectMake(px + w - 52 - (CGRectGetMaxX(pane) >= full.size.width - 1 ? self.view.safeAreaInsets.right : 0), top + 3, 44, 32);
+    [self place:_modeButton rect:CGRectMake(px + w - 52 - (!gRot && CGRectGetMaxX(pane) >= full.size.width - 1 ? self.view.safeAreaInsets.right : 0), top + 3, 44, 32)];
     top += barH;
     bottomH -= barH;
     if (_gamepad != nil || _deck != nil || _instruments != nil) {
         UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : (UIView *)_instruments;
-        alt.frame = CGRectMake(px, top, w, bottomH);
+        [self place:alt rect:CGRectMake(px, top, w, bottomH)];
         return;
     }
     // Keyboard on the left, trackpad on the right when there is room; else trackpad under
@@ -374,9 +396,9 @@ static UILabel *gDbgLabel;
     BOOL side = w >= 700;
     CGFloat kbW = side ? w - trackW : w;
     CGFloat kbH = side ? bottomH : floor(bottomH * 0.72);
-    _laptopKeyboard.frame = CGRectMake(px, top, kbW, kbH);
-    _trackpad.frame = side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
-                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 6);
+    [self place:_laptopKeyboard rect:CGRectMake(px, top, kbW, kbH)];
+    [self place:_trackpad rect:side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
+                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 6)];
 }
 
 // Where the stream and the companion go. The fold's own frame (a division region, iOS 27.1) says
@@ -384,6 +406,7 @@ static UILabel *gDbgLabel;
 // the companion below; a vertical one (book pose) puts the stream on the left, the companion on the
 // right. Nothing interactive sits on the fold. Without a fold: top half and bottom half.
 - (void)laptopSplitOfBounds:(CGRect)full stream:(CGRect *)stream pane:(CGRect *)pane {
+    gRot = NO;
     CGFloat half = floor(full.size.height / 2);
     *stream = CGRectMake(0, 0, full.size.width, half);
     *pane = CGRectMake(0, half, full.size.width, full.size.height - half);
@@ -395,6 +418,12 @@ static UILabel *gDbgLabel;
             if (f.size.width >= f.size.height) {
                 *stream = CGRectMake(0, 0, full.size.width, floor(f.origin.y));
                 *pane = CGRectMake(0, ceil(CGRectGetMaxY(f)), full.size.width, full.size.height - ceil(CGRectGetMaxY(f)));
+            } else {
+                // Fold runs up and down in the interface: lay out in the turned space, stream first
+                gRot = YES;
+                CGFloat cw = full.size.height, ch = full.size.width;
+                *stream = CGRectMake(0, 0, cw, floor(f.origin.x));
+                *pane = CGRectMake(0, ceil(CGRectGetMaxX(f)), cw, ch - ceil(CGRectGetMaxX(f)));
             }
             break;
         }
@@ -499,7 +528,7 @@ static UILabel *gDbgLabel;
 // means holding it however the fold is: follow gravity in every orientation, so the stream
 // is always in the half that is physically up. Otherwise back to landscape.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    return _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)applyLaptopOrientation {
@@ -509,7 +538,7 @@ static UILabel *gDbgLabel;
     if (scene == nil) {
         return;
     }
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
     // Tell UIKit our supported orientations changed first, then ask for the rotation on the
     // next runloop: it validates the request against the masks it has cached.
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
