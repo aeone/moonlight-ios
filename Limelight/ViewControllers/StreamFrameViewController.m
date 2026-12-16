@@ -19,6 +19,8 @@
 #import "GamepadView.h"
 #import "DeckView.h"
 #import "InstrumentsView.h"
+#import "ZoomView.h"
+#import "SVGIcon.h"
 #endif
 
 #include <sys/socket.h>
@@ -78,7 +80,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     GamepadView *_gamepad;
     DeckView *_deck;
     InstrumentsView *_instruments;
-    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW companion page (port 8744)
+    ZoomView *_zoomView;
+    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW companion page (port 8744), 5 zoom + minimap
     UISegmentedControl *_modeControl;
     BOOL _halfFolded;     // hinge partly open
     BOOL _manualLaptop;   // the toggle button, for phones without a hinge
@@ -381,8 +384,8 @@ static int gLastRot;
     [self place:_modeControl rect:CGRectMake(px + 8, top + 3, w - 16, 32)];
     top += barH;
     bottomH -= barH;
-    if (_gamepad != nil || _deck != nil || _instruments != nil) {
-        UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : (UIView *)_instruments;
+    if (_gamepad != nil || _deck != nil || _instruments != nil || _zoomView != nil) {
+        UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : _zoomView != nil ? (UIView *)_zoomView : (UIView *)_instruments;
         [self place:alt rect:CGRectMake(px, top, w, bottomH)];
         return;
     }
@@ -436,9 +439,9 @@ static int gLastRot;
 // The row of buttons at the top of the bottom half: one per thing it can show.
 - (void)updateModeButtonInBounds:(CGRect)full {
     if (_modeControl == nil) {
-        NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill", @"gauge", @"shield.lefthalf.filled"];
+        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom"];
         NSMutableArray *items = [NSMutableArray array];
-        for (NSString *n in icons) [items addObject:[UIImage systemImageNamed:n]];
+        for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
         _modeControl = [[UISegmentedControl alloc] initWithItems:items];
         _modeControl.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         _modeControl.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
@@ -463,6 +466,9 @@ static int gLastRot;
     if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
         _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
         [self.view addSubview:_gamepad];
+    } else if (_bottomMode == 5) {
+        _zoomView = [[ZoomView alloc] initWithStreamView:_streamView];
+        [self.view addSubview:_zoomView];
     } else if (_bottomMode == 3 || _bottomMode == 4) {
         _instruments = _bottomMode == 3
             ? [[InstrumentsView alloc] initWithHost:self.streamConfig.host]
@@ -493,6 +499,9 @@ static int gLastRot;
     _deck = nil;
     [_instruments removeFromSuperview];
     _instruments = nil;
+    [_zoomView stop];
+    [_zoomView removeFromSuperview];
+    _zoomView = nil;
 }
 
 - (void)setBottomMode:(NSInteger)mode {
@@ -541,7 +550,7 @@ static int gLastRot;
 // Half-folded: upside-down portrait only (the right way up for the Duo held laptop-style).
 // Otherwise landscape or portrait; in portrait the companion goes below the stream.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait);
+    return _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown);
 }
 
 - (void)applyLaptopOrientation {
@@ -579,7 +588,7 @@ static int gLastRot;
     }
     // Upside-down portrait is the right way up for the Duo held laptop-style; if iOS keeps refusing
     // it, settle for plain portrait and turn the layout round ourselves (gHalf).
-    UIInterfaceOrientationMask mask = _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait);
+    UIInterfaceOrientationMask mask = _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown);
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];

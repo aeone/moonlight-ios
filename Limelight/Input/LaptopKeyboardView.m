@@ -26,6 +26,9 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
     NSMutableDictionary<NSNumber *, NSValue *> *_defs;   // tag -> KeyDef*
     NSMutableSet<NSNumber *> *_heldModifierTags;         // latched modifiers
     NSMutableSet<NSNumber *> *_downTags;                 // normal keys currently down
+    NSMutableSet<NSNumber *> *_lockedTags;               // latched modifiers that stay until tapped again (shift)
+    NSMutableDictionary<NSNumber *, NSNumber *> *_pressStart;   // modifier tag -> touch-down time, while the finger is on it
+    NSMutableSet<NSNumber *> *_heldTags;                 // modifiers held down by a finger (long press), released on lift
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -34,6 +37,9 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
     _defs = [NSMutableDictionary dictionary];
     _heldModifierTags = [NSMutableSet set];
     _downTags = [NSMutableSet set];
+    _lockedTags = [NSMutableSet set];
+    _pressStart = [NSMutableDictionary dictionary];
+    _heldTags = [NSMutableSet set];
     self.multipleTouchEnabled = YES;
     self.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1.0];
     NSInteger tag = 1;
@@ -79,23 +85,28 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
 - (char)activeModifierFlags {
     char flags = 0;
     for (NSNumber *t in _heldModifierTags) flags |= [self defForButton:(UIButton *)[self viewWithTag:t.integerValue]]->modifier;
+    for (NSNumber *t in _heldTags) flags |= [self defForButton:(UIButton *)[self viewWithTag:t.integerValue]]->modifier;
     return flags;
 }
 
 - (void)keyDown:(UIButton *)b {
     const KeyDef *k = [self defForButton:b];
     if (k->modifier) {
-        // Modifiers latch: tap to hold, tap again to release
+        // Touch down on a modifier: if it was latched, this tap unlatches it. Otherwise it goes down at once; a quick tap
+        // then latches it (shift stays until tapped again, the others last for one key), and a long press is a hold that
+        // ends when the finger lifts.
         NSNumber *t = @(b.tag);
         if ([_heldModifierTags containsObject:t]) {
             [_heldModifierTags removeObject:t];
+            [_lockedTags removeObject:t];
             LiSendKeyboardEvent(k->vk, KEY_ACTION_UP, [self activeModifierFlags]);
             b.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
-        } else {
-            [_heldModifierTags addObject:t];
-            LiSendKeyboardEvent(k->vk, KEY_ACTION_DOWN, [self activeModifierFlags]);
-            b.backgroundColor = [UIColor systemBlueColor];
+            return;
         }
+        _pressStart[t] = @(CACurrentMediaTime());
+        [_heldTags addObject:t];
+        LiSendKeyboardEvent(k->vk, KEY_ACTION_DOWN, [self activeModifierFlags]);
+        b.backgroundColor = [UIColor systemTealColor];
         return;
     }
     [_downTags addObject:@(b.tag)];
@@ -105,13 +116,31 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
 
 - (void)keyUp:(UIButton *)b {
     const KeyDef *k = [self defForButton:b];
-    if (k->modifier) return;
+    if (k->modifier) {
+        NSNumber *t = @(b.tag);
+        if (![_heldTags containsObject:t]) return;
+        [_heldTags removeObject:t];
+        NSNumber *start = _pressStart[t];
+        [_pressStart removeObjectForKey:t];
+        if (CACurrentMediaTime() - start.doubleValue > 0.35) {
+            // a hold: down while the finger was on it, up now
+            LiSendKeyboardEvent(k->vk, KEY_ACTION_UP, [self activeModifierFlags]);
+            b.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
+        } else {
+            // a quick tap: latch it (the key is already down)
+            [_heldModifierTags addObject:t];
+            if (k->modifier == 0x01) [_lockedTags addObject:t];     // shift toggles
+            b.backgroundColor = [UIColor systemBlueColor];
+        }
+        return;
+    }
     if (![_downTags containsObject:@(b.tag)]) return;
     [_downTags removeObject:@(b.tag)];
     b.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
     LiSendKeyboardEvent(k->vk, KEY_ACTION_UP, [self activeModifierFlags]);
-    // Latched modifiers apply to one key, like sticky keys, then release
+    // Latched modifiers apply to one key, like sticky keys, then release (shift stays until it is tapped again)
     for (NSNumber *t in [_heldModifierTags copy]) {
+        if ([_lockedTags containsObject:t]) continue;
         UIButton *mb = (UIButton *)[self viewWithTag:t.integerValue];
         const KeyDef *mk = [self defForButton:mb];
         [_heldModifierTags removeObject:t];
@@ -131,6 +160,14 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
         mb.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
     }
     [_heldModifierTags removeAllObjects];
+    for (NSNumber *t in [_heldTags copy]) {
+        UIButton *mb = (UIButton *)[self viewWithTag:t.integerValue];
+        LiSendKeyboardEvent([self defForButton:mb]->vk, KEY_ACTION_UP, 0);
+        mb.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1];
+    }
+    [_heldTags removeAllObjects];
+    [_lockedTags removeAllObjects];
+    [_pressStart removeAllObjects];
 }
 
 @end

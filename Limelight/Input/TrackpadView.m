@@ -40,9 +40,10 @@ static const CGFloat SCROLL_SCALE = 3.0;
         _startTime = event.timestamp;
         _startPoint = [self centroid:all];
         // Second tap shortly after a tap starts a drag
-        if (all.count == 1 && event.timestamp - _lastTapTime < 0.3) {
+        if (all.count == 1 && event.timestamp - _lastTapTime < 0.4) {
             _dragging = YES;
             LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
+            [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
         }
     } else if (all.count > _maxTouches) {
         _maxTouches = all.count;

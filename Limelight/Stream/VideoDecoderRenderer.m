@@ -19,6 +19,8 @@
 extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
                               int write_seq_header);
 
+static __weak AVSampleBufferDisplayLayer *gMirrorLayer;
+
 @implementation VideoDecoderRenderer {
     StreamView* _view;
     id<ConnectionCallbacks> _callbacks;
@@ -35,6 +37,8 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     CADisplayLink* _displayLink;
     BOOL framePacing;
 }
+
++ (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer { gMirrorLayer = layer; }
 
 - (void)reinitializeDisplayLayer
 {
@@ -624,6 +628,11 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
 
     // Enqueue the next frame
     [self->displayLayer enqueueSampleBuffer:sampleBuffer];
+    AVSampleBufferDisplayLayer *mirror = gMirrorLayer;
+    if (mirror != nil) {
+        if (mirror.status == AVQueuedSampleBufferRenderingStatusFailed) [mirror flush];
+        [mirror enqueueSampleBuffer:sampleBuffer];
+    }
     
     if (du->frameType == FRAME_TYPE_IDR) {
         // Ensure the layer is visible now

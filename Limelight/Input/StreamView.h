@@ -32,6 +32,11 @@
 - (void) setOnScreenControlsSuppressed:(BOOL)suppressed;
 - (CGSize) getVideoAreaSize;
 - (CALayer *) videoDisplayLayer;
+// Zoom mode: magnify the video by this factor over the fitted size (1 = fitted; 0 or 1 = off), showing the part
+// around zoomCenter (0..1 of the video in each direction). The touches on the stream are not mapped while zoomed.
+- (void)setZoom:(CGFloat)zoom center:(CGPoint)center;
+- (CGFloat)zoomForNativePixels;   // the factor at which one video pixel is one screen pixel
+- (CGRect)zoomViewport;           // the visible part of the video, 0..1
 
 #if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;

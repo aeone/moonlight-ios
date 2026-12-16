@@ -11,6 +11,8 @@
 		A1C200060000000000000000 /* TrackpadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200050000000000000000 /* TrackpadView.m */; };
 		A1C200090000000000000000 /* GamepadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200080000000000000000 /* GamepadView.m */; };
 		A1C2000C0000000000000000 /* DeckView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C2000B0000000000000000 /* DeckView.m */; };
+		A1C200120000000000000000 /* SVGIcon.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200110000000000000000 /* SVGIcon.m */; };
+		A1C200150000000000000000 /* ZoomView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200140000000000000000 /* ZoomView.m */; };
 		A1C2000F0000000000000000 /* InstrumentsView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C2000E0000000000000000 /* InstrumentsView.m */; };
 		693B3A9B218638CD00982F7B /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 693B3A9A218638CD00982F7B /* Settings.bundle */; };
 		98181BE92791277400E43572 /* libSDL2.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98181BE82791275D00E43572 /* libSDL2.a */; };
@@ -184,6 +186,10 @@
 		A1C200080000000000000000 /* GamepadView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GamepadView.m; sourceTree = "<group>"; };
 		A1C2000A0000000000000000 /* DeckView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DeckView.h; sourceTree = "<group>"; };
 		A1C2000B0000000000000000 /* DeckView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DeckView.m; sourceTree = "<group>"; };
+		A1C200100000000000000000 /* SVGIcon.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SVGIcon.h; sourceTree = "<group>"; };
+		A1C200110000000000000000 /* SVGIcon.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SVGIcon.m; sourceTree = "<group>"; };
+		A1C200130000000000000000 /* ZoomView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ZoomView.h; sourceTree = "<group>"; };
+		A1C200140000000000000000 /* ZoomView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZoomView.m; sourceTree = "<group>"; };
 		A1C2000D0000000000000000 /* InstrumentsView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = InstrumentsView.h; sourceTree = "<group>"; };
 		A1C2000E0000000000000000 /* InstrumentsView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = InstrumentsView.m; sourceTree = "<group>"; };
 		566E9D2B2770B23A00EF7BFE /* Moonlight v1.7.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Moonlight v1.7.xcdatamodel"; sourceTree = "<group>"; };
@@ -543,6 +549,10 @@
 				A1C200080000000000000000 /* GamepadView.m */,
 				A1C2000A0000000000000000 /* DeckView.h */,
 				A1C2000B0000000000000000 /* DeckView.m */,
+				A1C200100000000000000000 /* SVGIcon.h */,
+				A1C200110000000000000000 /* SVGIcon.m */,
+				A1C200130000000000000000 /* ZoomView.h */,
+				A1C200140000000000000000 /* ZoomView.m */,
 				A1C2000D0000000000000000 /* InstrumentsView.h */,
 				A1C2000E0000000000000000 /* InstrumentsView.m */,
 				9819CC13254F107A008A7C8E /* RelativeTouchHandler.m */,
@@ -923,6 +933,8 @@
 				A1C200060000000000000000 /* TrackpadView.m in Sources */,
 				A1C200090000000000000000 /* GamepadView.m in Sources */,
 				A1C2000C0000000000000000 /* DeckView.m in Sources */,
+				A1C200120000000000000000 /* SVGIcon.m in Sources */,
+				A1C200150000000000000000 /* ZoomView.m in Sources */,
 				A1C2000F0000000000000000 /* InstrumentsView.m in Sources */,
 				FB1A674D2131E65900507771 /* KeyboardSupport.m in Sources */,
 				FB89463219F646E200339C8A /* VideoDecoderRenderer.m in Sources */,

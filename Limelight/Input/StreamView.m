@@ -18,6 +18,10 @@
 
 static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
+static CGFloat gZoom = 1;
+static CGPoint gZoomCenter = {0.5, 0.5};
+static CGFloat gNativeW = 1920;
+
 @implementation StreamView {
     OnScreenControls* onScreenControls;
     OnScreenControlsLevel _levelBeforeSuppress;
@@ -57,6 +61,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     self->interactionDelegate = interactionDelegate;
     self->controllerSupport = controllerSupport;
     self->streamAspectRatio = (float)streamConfig.width / (float)streamConfig.height;
+    gNativeW = streamConfig.width;
     
     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
 
@@ -239,12 +244,20 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     // unfolding a foldable like iPhone Duo), so keep the video layer sized to the
     // same video region that we use for mapping touch and mouse input.
     CGSize videoSize = [self getVideoAreaSize];
+    CGSize shown = videoSize;
+    CGPoint pos = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    if (gZoom > 1.001) {
+        shown = CGSizeMake(videoSize.width * gZoom, videoSize.height * gZoom);
+        pos.x -= (gZoomCenter.x - 0.5) * shown.width;
+        pos.y -= (gZoomCenter.y - 0.5) * shown.height;
+    }
+    self.clipsToBounds = YES;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (CALayer* layer in self.layer.sublayers) {
         if ([layer isKindOfClass:[AVSampleBufferDisplayLayer class]]) {
-            layer.position = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
-            layer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
+            layer.position = pos;
+            layer.bounds = CGRectMake(0, 0, shown.width, shown.height);
         }
     }
     [CATransaction commit];
@@ -252,6 +265,33 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 #if !TARGET_OS_TV
     [onScreenControls updateLayout];
 #endif
+}
+
+- (CGSize)zoomWindowForZoom:(CGFloat)z {
+    CGSize fit = [self getVideoAreaSize];
+    if (fit.width <= 0 || fit.height <= 0) return CGSizeMake(1, 1);
+    return CGSizeMake(MIN(1, self.bounds.size.width / (fit.width * z)), MIN(1, self.bounds.size.height / (fit.height * z)));
+}
+
+- (void)setZoom:(CGFloat)zoom center:(CGPoint)center {
+    CGFloat z = MAX(1, zoom);
+    CGSize win = [self zoomWindowForZoom:z];
+    center.x = MIN(MAX(center.x, win.width / 2), 1 - win.width / 2);
+    center.y = MIN(MAX(center.y, win.height / 2), 1 - win.height / 2);
+    gZoom = z; gZoomCenter = center;
+    [self setNeedsLayout];
+}
+
+- (CGFloat)zoomForNativePixels {
+    CGSize fit = [self getVideoAreaSize];
+    if (fit.width <= 0) return 2;
+    return MAX(1, gNativeW / (fit.width * UIScreen.mainScreen.scale));
+}
+
+- (CGRect)zoomViewport {
+    if (gZoom <= 1.001) return CGRectMake(0, 0, 1, 1);
+    CGSize win = [self zoomWindowForZoom:gZoom];
+    return CGRectMake(gZoomCenter.x - win.width / 2, gZoomCenter.y - win.height / 2, win.width, win.height);
 }
 
 - (CALayer *) videoDisplayLayer {
