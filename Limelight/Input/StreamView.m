@@ -254,6 +254,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 #endif
 }
 
+- (CALayer *) videoDisplayLayer {
+    for (CALayer *layer in self.layer.sublayers) {
+        if ([layer isKindOfClass:[AVSampleBufferDisplayLayer class]]) return layer;
+    }
+    return nil;
+}
+
 - (CGPoint) adjustCoordinatesForVideoArea:(CGPoint)point {
     // These are now relative to the StreamView, however we need to scale them
     // further to make them relative to the actual video portion.

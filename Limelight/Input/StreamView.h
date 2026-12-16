@@ -31,6 +31,7 @@
 - (OnScreenControlsLevel) getCurrentOscState;
 - (void) setOnScreenControlsSuppressed:(BOOL)suppressed;
 - (CGSize) getVideoAreaSize;
+- (CALayer *) videoDisplayLayer;
 
 #if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;

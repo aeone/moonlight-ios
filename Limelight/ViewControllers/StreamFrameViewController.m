@@ -26,6 +26,10 @@
 #include <arpa/inet.h>
 #include <Limelight.h>
 
+#if !TARGET_OS_TV
+#import <AVKit/AVKit.h>
+#endif
+
 #if TARGET_OS_TV
 #import <AVFoundation/AVDisplayCriteria.h>
 #import <AVKit/AVDisplayManager.h>
@@ -43,6 +47,11 @@
 // drags near the edge (like on a dock at the side of the host's desktop) stay
 // well under this, while a deliberate swipe easily covers it.
 static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
+#endif
+
+#if !TARGET_OS_TV
+@interface StreamFrameViewController () <AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate>
+@end
 #endif
 
 @implementation StreamFrameViewController {
@@ -70,7 +79,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     DeckView *_deck;
     InstrumentsView *_instruments;
     NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments
-    UIButton *_modeButton;
+    UISegmentedControl *_modeControl;
+    BOOL _halfFolded;     // hinge partly open
+    BOOL _manualLaptop;   // the toggle button, for phones without a hinge
+    AVPictureInPictureController *_pip;
+    BOOL _pipRestoring;
+    NSTimer *_pipGuardTimer;
     UIButton *_laptopButton;
     BOOL _hasHinge;
 #endif
@@ -86,9 +100,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
 #if !TARGET_OS_TV
     [[self revealViewController] setPrimaryViewController:self];
-    if (_laptopMode) {
-        [self applyLaptopOrientation];
-    }
+    [self applyLaptopOrientation];
 #endif
 }
 
@@ -263,33 +275,6 @@ static int gHalf;            // 1: layout drawn upside down (forced portrait lan
 static BOOL gRot;            // laptop layout drawn rotated a quarter turn (fold runs up and down in the interface)
 static CGRect gLastStream;
 static int gLastRot;
-static NSString *gHingeDbg = @"hinge: no update yet";
-static UILabel *gDbgLabel;
-- (void)updateDebugLabel {
-#if !TARGET_OS_TV
-    if (gDbgLabel == nil) {
-        gDbgLabel = [[UILabel alloc] init];
-        gDbgLabel.numberOfLines = 0;
-        gDbgLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-        gDbgLabel.textColor = [UIColor yellowColor];
-        gDbgLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
-        gDbgLabel.userInteractionEnabled = NO;
-    }
-    NSMutableString *t = [NSMutableString stringWithFormat:@"%@\nlaptop=%d bounds=%@ orient=%ld\n", gHingeDbg, _laptopMode, NSStringFromCGRect(self.view.bounds), (long)self.view.window.windowScene.interfaceOrientation];
-#if defined(__IPHONE_27_1)
-    if (@available(iOS 27.1, *)) {
-        for (UIViewReservedRegion *r in [self.view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind options:UIViewReservedRegionQueryOptionsIncludeInactive]) {
-            [t appendFormat:@"fold %@ active=%d\n", NSStringFromCGRect(r.frame), r.active];
-        }
-    }
-#endif
-    gDbgLabel.text = t;
-    if (gDbgLabel.superview != self.view) [self.view addSubview:gDbgLabel];
-    CGSize sz = [gDbgLabel sizeThatFits:CGSizeMake(self.view.bounds.size.width - 20, 400)];
-    gDbgLabel.frame = CGRectMake(10, self.view.safeAreaInsets.top + 44, sz.width, sz.height);
-    [self.view bringSubviewToFront:gDbgLabel];
-#endif
-}
 
 // Put a view at a rect of the laptop layout. Normally that is the rect itself; when the interface
 // is landscape but the fold runs up and down (the phone is held laptop-style while iOS keeps the
@@ -316,14 +301,13 @@ static UILabel *gDbgLabel;
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self updateDebugLabel];
-
     // Our view can change size mid-stream (rotation, iPad multitasking, or
     // folding and unfolding a foldable like iPhone Duo), so keep the stream
     // filling it. The StreamView will adapt the video and on-screen controls.
     CGRect fullBounds = self.view.bounds;
     CGRect bounds = fullBounds;
 #if !TARGET_OS_TV
+    [self updateBottomHalf];
     [self layoutLaptopViewInBounds:fullBounds];
     if (_laptopMode) {
         // The stream takes the part of the screen before the fold; the companion the part after it
@@ -389,12 +373,12 @@ static UILabel *gDbgLabel;
     [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
     CGFloat px = pane.origin.x;
     CGFloat top = pane.origin.y;
-    CGFloat bottomH = pane.size.height - (!gRot && !gHalf && CGRectGetMaxY(pane) >= full.size.height - 1 ? self.view.safeAreaInsets.bottom : 0);
+    CGFloat bottomH = pane.size.height - (!gRot && !gHalf && CGRectGetMaxY(pane) >= full.size.height - 1 ? MIN(self.view.safeAreaInsets.bottom, 8) : 0);
     CGFloat w = pane.size.width;
     [self updateModeButtonInBounds:full];
     // Slim bar at the top of the companion pane holds the mode switcher
     CGFloat barH = 38;
-    [self place:_modeButton rect:CGRectMake(px + w - 52 - (!gRot && !gHalf && CGRectGetMaxX(pane) >= full.size.width - 1 ? self.view.safeAreaInsets.right : 0), top + 3, 44, 32)];
+    [self place:_modeControl rect:CGRectMake(px + 8, top + 3, w - 16, 32)];
     top += barH;
     bottomH -= barH;
     if (_gamepad != nil || _deck != nil || _instruments != nil) {
@@ -406,10 +390,10 @@ static UILabel *gDbgLabel;
     CGFloat trackW = w >= 700 ? floor(w * 0.28) : w;
     BOOL side = w >= 700;
     CGFloat kbW = side ? w - trackW : w;
-    CGFloat kbH = side ? bottomH : floor(bottomH * 0.72);
+    CGFloat kbH = side ? bottomH : floor(bottomH * 0.6);
     [self place:_laptopKeyboard rect:CGRectMake(px, top, kbW, kbH)];
     [self place:_trackpad rect:side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
-                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 6)];
+                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 4)];
 }
 
 // Where the stream and the companion go. The fold's own frame (a division region, iOS 27.1) says
@@ -449,35 +433,30 @@ static UILabel *gDbgLabel;
 #endif
 }
 
+// The row of buttons at the top of the bottom half: one per thing it can show.
 - (void)updateModeButtonInBounds:(CGRect)full {
-    if (_modeButton == nil) {
-        _modeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_modeButton setImage:[UIImage systemImageNamed:@"rectangle.bottomhalf.inset.filled"] forState:UIControlStateNormal];
-        _modeButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-        _modeButton.tintColor = [UIColor whiteColor];
-        _modeButton.layer.cornerRadius = 8;
-        _modeButton.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
-        _modeButton.showsMenuAsPrimaryAction = YES;
-        [self.view addSubview:_modeButton];
+    if (_modeControl == nil) {
+        NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill", @"gauge"];
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSString *n in icons) [items addObject:[UIImage systemImageNamed:n]];
+        _modeControl = [[UISegmentedControl alloc] initWithItems:items];
+        _modeControl.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        _modeControl.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
+        _modeControl.selectedSegmentTintColor = [UIColor colorWithWhite:0.45 alpha:1];
+        [_modeControl addTarget:self action:@selector(modeControlChanged:) forControlEvents:UIControlEventValueChanged];
+        [self.view addSubview:_modeControl];
     }
-    _modeButton.hidden = !_laptopMode;
-    [self.view bringSubviewToFront:_modeButton];
+    _modeControl.hidden = !_laptopMode;
+    [self.view bringSubviewToFront:_modeControl];
     [self refreshModeMenu];
 }
 
+- (void)modeControlChanged:(UISegmentedControl *)c {
+    [self setBottomMode:c.selectedSegmentIndex];
+}
+
 - (void)refreshModeMenu {
-    __weak typeof(self) weakSelf = self;
-    NSArray *titles = @[@"Keyboard + trackpad", @"Gamepad", @"Deck", @"Instruments"];
-    NSArray *icons = @[@"keyboard", @"gamecontroller", @"square.grid.3x3.fill", @"gauge"];
-    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
-    for (NSInteger i = 0; i < 4; i++) {
-        UIAction *a = [UIAction actionWithTitle:titles[i] image:[UIImage systemImageNamed:icons[i]] identifier:nil handler:^(UIAction *action) {
-            [weakSelf setBottomMode:i];
-        }];
-        a.state = (_bottomMode == i) ? UIMenuElementStateOn : UIMenuElementStateOff;
-        [actions addObject:a];
-    }
-    _modeButton.menu = [UIMenu menuWithTitle:@"Bottom half" children:actions];
+    _modeControl.selectedSegmentIndex = _bottomMode;
 }
 
 - (void)installBottomViews {
@@ -524,7 +503,22 @@ static UILabel *gDbgLabel;
 }
 
 - (void)toggleLaptopMode {
-    [self setLaptopMode:!_laptopMode];
+    _manualLaptop = !_manualLaptop;
+    [self updateBottomHalf];
+}
+
+// The bottom half (companion) shows whenever there is one: the hinge is part way open, the screen
+// is portrait, or the manual button is on.
+- (void)updateBottomHalf {
+    BOOL portrait = self.view.bounds.size.height > self.view.bounds.size.width;
+    [self setLaptopMode:_halfFolded || portrait || _manualLaptop];
+}
+
+- (void)setHalfFolded:(BOOL)folded {
+    if (folded == _halfFolded) return;
+    _halfFolded = folded;
+    [self applyLaptopOrientation];
+    [self updateBottomHalf];
 }
 
 - (void)setLaptopMode:(BOOL)on {
@@ -538,16 +532,14 @@ static UILabel *gDbgLabel;
     else {
         [self removeBottomViews];
     }
-    [self applyLaptopOrientation];
+    [_streamView setOnScreenControlsSuppressed:_laptopMode];
     [self.view setNeedsLayout];
 }
 
-// In laptop view the hinge has to run horizontally, which on a book-style fold
-// means holding it however the fold is: follow gravity in every orientation, so the stream
-// is always in the half that is physically up. Otherwise back to landscape.
+// Half-folded: upside-down portrait only (the right way up for the Duo held laptop-style).
+// Otherwise landscape or portrait; in portrait the companion goes below the stream.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    // Half-folded: upside-down portrait only (the right way up for the Duo held laptop-style)
-    return _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    return _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait);
 }
 
 - (void)applyLaptopOrientation {
@@ -564,7 +556,7 @@ static UILabel *gDbgLabel;
     __weak typeof(self) weakSelf = self;
     [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
         typeof(self) strongSelf = weakSelf;
-        if (strongSelf == nil || !strongSelf->_laptopMode) return;
+        if (strongSelf == nil || !strongSelf->_halfFolded) return;
         UIInterfaceOrientation o = strongSelf.view.window.windowScene.interfaceOrientation;
         if (o != UIInterfaceOrientationPortraitUpsideDown) {
             [strongSelf applyLaptopOrientation];
@@ -573,8 +565,7 @@ static UILabel *gDbgLabel;
 }
 
 - (void)applyLaptopOrientationAttempt:(int)attempt {
-    ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = _laptopMode;
-    [_streamView setOnScreenControlsSuppressed:_laptopMode];
+    ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = YES;
     UIWindowScene *scene = self.view.window.windowScene;
     if (scene == nil) {
         if (attempt < 8) {
@@ -586,7 +577,7 @@ static UILabel *gDbgLabel;
     }
     // Upside-down portrait is the right way up for the Duo held laptop-style; if iOS keeps refusing
     // it, settle for plain portrait and turn the layout round ourselves (gHalf).
-    UIInterfaceOrientationMask mask = _laptopMode ? UIInterfaceOrientationMaskPortraitUpsideDown : UIInterfaceOrientationMaskLandscape;
+    UIInterfaceOrientationMask mask = _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait);
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
@@ -594,10 +585,8 @@ static UILabel *gDbgLabel;
     dispatch_async(dispatch_get_main_queue(), ^{
         [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask] errorHandler:^(NSError *error) {
             Log(LOG_W, @"Orientation change failed: %@", error);
-            gHingeDbg = [NSString stringWithFormat:@"orient request failed (try %d): %@", attempt, error.localizedDescription];
             dispatch_async(dispatch_get_main_queue(), ^{
                 typeof(self) strongSelf = weakSelf;
-                [strongSelf updateDebugLabel];
                 if (strongSelf == nil || attempt >= 8) return;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [strongSelf applyLaptopOrientationAttempt:attempt + 1];
@@ -615,12 +604,10 @@ static UILabel *gDbgLabel;
     __weak typeof(self) weakSelf = self;
     UIHingeInteraction *hingeInteraction = [[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
         UIHinge *hinge = update.hinge;
-        gHingeDbg = [NSString stringWithFormat:@"hinge: %@", hinge == nil ? @"nil" : [NSString stringWithFormat:@"status=%ld angle=%.1f", (long)hinge.status, hinge.angle]];
-        [weakSelf updateDebugLabel];
         if (hinge == nil) {
             return;
         }
-        [weakSelf setLaptopMode:hinge.status == UIHingeStatusPartiallyOpen];
+        [weakSelf setHalfFolded:hinge.status == UIHingeStatusPartiallyOpen];
     }];
     [self.view addInteraction:hingeInteraction];
 }
@@ -635,6 +622,9 @@ static UILabel *gDbgLabel;
     // Only cleanup when we're being destroyed
     if (parent == nil) {
         [_controllerSupport cleanup];
+#if !TARGET_OS_TV
+        [self stopPictureInPicture];
+#endif
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         [_streamMan stopStream];
         if (_inactivityTimer != nil) {
@@ -722,6 +712,10 @@ static UILabel *gDbgLabel;
 }
 
 - (void) returnToMainFrame {
+#if !TARGET_OS_TV
+    [self stopPictureInPicture];
+    ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = NO;
+#endif
     // Reset display mode back to default
     [self updatePreferredDisplayMode:NO];
     
@@ -736,6 +730,9 @@ static UILabel *gDbgLabel;
     if (_inactivityTimer != nil) {
         [_inactivityTimer invalidate];
     }
+#if !TARGET_OS_TV
+    if (_pip.isPictureInPictureActive) return;
+#endif
     
 #if !TARGET_OS_TV
     // Terminate the stream if the app is inactive for 60 seconds
@@ -757,6 +754,10 @@ static UILabel *gDbgLabel;
 }
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification {
+#if !TARGET_OS_TV
+    [_pipGuardTimer invalidate];
+    _pipGuardTimer = nil;
+#endif
     // Stop the background timer, since we're foregrounded again
     if (_inactivityTimer != nil) {
         Log(LOG_I, @"Stopping inactivity timer after becoming active again");
@@ -767,6 +768,19 @@ static UILabel *gDbgLabel;
 
 // This fires when the home button is pressed
 - (void)applicationDidEnterBackground:(UIApplication *)application {
+#if !TARGET_OS_TV
+    if (_pip != nil && (_pip.isPictureInPictureActive || _pip.isPictureInPicturePossible)) {
+        // Picture in picture keeps the stream going; if it does not start, end the stream shortly
+        Log(LOG_I, @"Keeping the stream for picture in picture");
+        [_inactivityTimer invalidate];
+        _inactivityTimer = nil;
+        if (!_pip.isPictureInPictureActive) {
+            [_pipGuardTimer invalidate];
+            _pipGuardTimer = [NSTimer scheduledTimerWithTimeInterval:4 target:self selector:@selector(pipGuardExpired:) userInfo:nil repeats:NO];
+        }
+        return;
+    }
+#endif
     Log(LOG_I, @"Terminating stream immediately for backgrounding");
 
     if (_inactivityTimer != nil) {
@@ -1049,7 +1063,74 @@ static UILabel *gDbgLabel;
 - (void) videoContentShown {
     [_spinner stopAnimating];
     [self.view setBackgroundColor:[UIColor blackColor]];
+#if !TARGET_OS_TV
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self setupPictureInPicture];
+    });
+#endif
 }
+
+#if !TARGET_OS_TV
+// Picture in picture keeps the stream (and the connection) alive when the app is switched away from:
+// it starts by itself when the app goes to the background, and the stream ends when the picture is
+// closed. Returning to the app puts the picture back in the stream screen.
+- (void)setupPictureInPicture {
+    if (_pip != nil || ![AVPictureInPictureController isPictureInPictureSupported]) return;
+    CALayer *layer = [_streamView videoDisplayLayer];
+    if (![layer isKindOfClass:[AVSampleBufferDisplayLayer class]]) return;
+    AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:(AVSampleBufferDisplayLayer *)layer playbackDelegate:self];
+    _pip = [[AVPictureInPictureController alloc] initWithContentSource:source];
+    _pip.delegate = self;
+    _pip.canStartPictureInPictureAutomaticallyFromInline = YES;
+    _pip.requiresLinearPlayback = YES;
+    Log(LOG_I, @"Picture in picture ready");
+}
+
+- (void)stopPictureInPicture {
+    [_pipGuardTimer invalidate];
+    _pipGuardTimer = nil;
+    if (_pip.isPictureInPictureActive) [_pip stopPictureInPicture];
+    _pip = nil;
+}
+
+- (void)pipGuardExpired:(NSTimer *)t {
+    _pipGuardTimer = nil;
+    if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground && !_pip.isPictureInPictureActive) {
+        Log(LOG_I, @"Picture in picture did not start; ending the stream");
+        [self returnToMainFrame];
+    }
+}
+
+// AVPictureInPictureSampleBufferPlaybackDelegate (a live stream: no pausing or seeking)
+- (void)pictureInPictureController:(AVPictureInPictureController *)c setPlaying:(BOOL)playing { }
+- (CMTimeRange)pictureInPictureControllerTimeRangeForPlayback:(AVPictureInPictureController *)c {
+    return CMTimeRangeMake(kCMTimeZero, kCMTimePositiveInfinity);
+}
+- (BOOL)pictureInPictureControllerIsPlaybackPaused:(AVPictureInPictureController *)c { return NO; }
+- (void)pictureInPictureController:(AVPictureInPictureController *)c didTransitionToRenderSize:(CMVideoDimensions)newRenderSize { }
+- (void)pictureInPictureController:(AVPictureInPictureController *)c skipByInterval:(CMTime)skipInterval completionHandler:(void (^)(void))completionHandler { completionHandler(); }
+
+// AVPictureInPictureControllerDelegate
+- (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)c {
+    Log(LOG_I, @"Picture in picture started");
+    [_pipGuardTimer invalidate];
+    _pipGuardTimer = nil;
+}
+- (void)pictureInPictureController:(AVPictureInPictureController *)c failedToStartPictureInPictureWithError:(NSError *)error {
+    Log(LOG_W, @"Picture in picture failed to start: %@", error);
+    if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground) [self returnToMainFrame];
+}
+- (void)pictureInPictureController:(AVPictureInPictureController *)c restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler {
+    _pipRestoring = YES;
+    completionHandler(YES);
+}
+- (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)c {
+    Log(LOG_I, @"Picture in picture stopped");
+    if (_pipRestoring) { _pipRestoring = NO; return; }
+    // Closed with its X while we are in the background: that ends the stream
+    if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) [self returnToMainFrame];
+}
+#endif
 
 - (void)didReceiveMemoryWarning
 {
