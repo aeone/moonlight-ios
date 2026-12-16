@@ -34,6 +34,10 @@ def feed(raw_line):
         t = doc.get('type') or ('hud' if 'hud' in doc else None)
         if t in KEEP:
             with LOCK:
+                if t == "full":      # the add-on sends it in parts (bars, bags, equipment...): keep the newest of each part
+                    old = STATE.get("full", {}).get("doc", {})
+                    doc = {**old, **{k: v for k, v in doc.items() if k not in ("type", "v")}}
+                    doc["type"] = "full"
                 STATE[t] = {"doc": doc, "at": time.time()}
     if len(PARTS) > 400:           # drop the oldest unfinished documents
         for k in sorted(PARTS)[:200]:
@@ -151,7 +155,7 @@ a+='<h2>Party</h2>'+((s.party||[]).map(x=>`<div class=row><span style="color:${C
 let b='<h2>Quests</h2>'+((s.quests||[]).map(q=>`<div class=q><b class="${q.ready||q.done?'ok':q.failed?'bad':''}">${e(q.title)}</b> <span class=dim>${q.lv||''}</span>${(q.obj||[]).map(o=>`<div class=o>${e(o)}</div>`).join('')}</div>`).join('')||'<div class="row dim">none</div>');
 const Q=['#9d9d9d','#fff','#1eff00','#0070dd','#a335ee','#ff8000'];
 const bg=s.bags;document.getElementById('bags').innerHTML=bg?`<h2>Bags ${bg.total-bg.free}/${bg.total}</h2><div class=g>`+bg.items.map(i=>`<div class=it style="border-color:${Q[i.quality]||'#3a3022'}" title="${e(i.name)}">${e((i.name||'#'+i.id).slice(0,14))}${i.count>1?`<i>${i.count}</i>`:''}</div>`).join('')+'</div>':'<div class="row dim">no bag data yet</div>';
-document.getElementById('chat').innerHTML=(s.chat||[]).map(l=>`<div class=ch>${e(typeof l==='string'?l:(l.n?l.n+': ':'')+(l.m||l.t||l.msg||JSON.stringify(l)))}</div>`).join('')||'<div class="row dim">no chat yet</div>';
+document.getElementById('chat').innerHTML=(s.chat||[]).map(l=>`<div class=ch>${e(typeof l==='string'?l:(l.hm?l.hm+' ':'')+(l.ch&&l.ch!=='info'&&l.ch!=='xp'?'['+l.ch+'] ':'')+(l.text||l.m||JSON.stringify(l)))}</div>`).join('')||'<div class="row dim">no chat yet</div>';
 document.getElementById('a').innerHTML=a;document.getElementById('b').innerHTML=b;}
 catch(x){document.getElementById('top').textContent='helper not reachable'}}
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x==b));for(const id of ['info','bags','chat'])document.getElementById(id).hidden=id!=b.dataset.t});
