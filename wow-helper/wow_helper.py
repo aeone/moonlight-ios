@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""WoW Forever companion helper (read-only).
+"""WoW Forever companion helper (read-only) — DS Forever-replacement web companion.
 
 Follows WoW's Logs/General.log, reassembles the WCB1 documents DS Forever's add-ons write there,
-keeps the latest of each type, and serves a small web page (and /state.json) for the Moonlight
-fork's Instruments mode. Writes nothing to the game folder. Needs only Python 3.8+.
+keeps the latest of each type (merging the part-documents: `full` per key, `character` per `c`
+part, `full.actionbar` per hud/hudS), and serves:
 
-  python wow_helper.py [--wow "D:\\Games\\World of Warcraft"] [--port 8744]
+  /                the companion page (web/ next to this file; a built-in page as fallback)
+  /state.json      merged snapshot for the page (map+pos+trail, player, bags, equipped,
+                   actionbar hud/hudS, character parts, quests, party, auras, chat, dungeon)
+  /health          JSON: log path, per-document age, game live / logged out
+  /raw/<type>.json last raw document of a type
+
+Writes nothing to the game folder. Needs only Python 3.8+.
+
+  python wow_helper.py [--wow "D:\\Games\\World of Warcraft"] [--port 8744] [--log FILE]
 """
-import argparse, json, os, re, threading, time
+import argparse, json, os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LINE = re.compile(rb'WCB1\|(\d+)\|(\d+)/(\d+)\|(.*)$')
@@ -15,6 +23,8 @@ STATE = {}          # type -> {"doc": parsed, "at": time}
 PARTS = {}          # first-seq -> {part: (n, bytes)}
 LOCK = threading.Lock()
 LOGINFO = {"path": None}
+STARTED = time.time()
+HELPERV = "wc-helper2"
 
 def feed(raw_line):
     m = LINE.search(raw_line.rstrip(b'\r'))
@@ -34,17 +44,36 @@ def feed(raw_line):
         t = doc.get('type') or ('hud' if 'hud' in doc else None)
         if t in KEEP:
             with LOCK:
-                if t == "full":      # the add-on sends it in parts (bars, bags, equipment...): keep the newest of each part
+                if t == "full":
+                    # `full` arrives as part-documents (bags / actionbar hud / hudS ...):
+                    # keep the newest of each key...
                     old = STATE.get("full", {}).get("doc", {})
                     doc = {**old, **{k: v for k, v in doc.items() if k not in ("type", "v")}}
+                    # ...and merge the actionbar INSIDE the actionbar, so a hudS-only document
+                    # does not erase the hud layout (and vice versa).
+                    ab = dict(old.get("actionbar") or {})
+                    new_ab = doc.get("actionbar")
+                    if isinstance(new_ab, dict):
+                        ab.update(new_ab)
+                        doc["actionbar"] = ab
                     doc["type"] = "full"
+                elif t == "character":
+                    # the Character add-on sends only the parts that changed; merge `c` part by part.
+                    old = STATE.get("character", {}).get("doc", {})
+                    c = dict(old.get("c") or {})
+                    new_c = doc.get("c")
+                    if isinstance(new_c, dict):
+                        c.update(new_c)
+                    doc["c"] = c
+                    doc["type"] = "character"
                 STATE[t] = {"doc": doc, "at": time.time(), "n": next(SEQ)}
     if len(PARTS) > 400:           # drop the oldest unfinished documents
         for k in sorted(PARTS)[:200]:
             del PARTS[k]
 
 SEQ = __import__("itertools").count()   # document order, so a replayed old "bye" is not newer than later documents
-KEEP = {"pos", "auras", "party", "quests", "aggro", "bye", "full", "chat", "pad"}
+KEEP = {"pos", "auras", "party", "quests", "aggro", "bye", "full", "chat", "pad",
+        "character", "beat", "dungeon", "mapart"}
 
 def newest_log(wow):
     best = None
@@ -73,7 +102,8 @@ def follow(wow):
             size = os.path.getsize(p)
             if size < pos:                            # truncated at a client launch
                 f.seek(0); pos = 0
-                with LOCK: STATE.clear()
+                with LOCK:
+                    STATE.clear(); PARTS.clear()
             f.seek(pos)
             chunk = f.read(4_000_000)
             if chunk:
@@ -89,90 +119,165 @@ def follow(wow):
             f = None
         time.sleep(0.4)
 
+def _age(t):
+    return round(time.time() - STATE[t]["at"], 1) if t in STATE else None
+
+def _g(t):
+    return STATE.get(t, {}).get("doc") if t in STATE else None
+
 def snapshot():
     with LOCK:
-        g = lambda t: STATE.get(t, {}).get("doc")
-        age = lambda t: round(time.time() - STATE[t]["at"], 1) if t in STATE else None
-        pos, au, pa, qu = g("pos"), g("auras"), g("party"), g("quests")
-        out = {"log": LOGINFO["path"], "loggedOut": "bye" in STATE and
-               STATE["bye"]["n"] > max([STATE[k]["n"] for k in STATE if k != "bye"] or [-1]) and
-               (age("auras") is None or age("auras") > 60)}   # live auras mean the game is running (the add-on also says bye on reloads)
-        if pos: out["map"] = pos.get("map"); out["posAge"] = age("pos")
+        age = _age
+        pos, au, pa, qu = _g("pos"), _g("auras"), _g("party"), _g("quests")
+        fu = _g("full")
+        out = {"helper": HELPERV, "log": LOGINFO["path"], "ages": {t: _age(t) for t in STATE}}
+        # logged out: "bye" is the newest document AND auras are stale (live auras mean the game is
+        # running; the add-on also says bye on a /reload). A fresh in-fight "beat" means live.
+        ba = _age("beat")
+        aa = age("auras")
+        live = (ba is not None and ba < 30) or (aa is not None and aa < 120)
+        out["loggedOut"] = ("bye" in STATE and
+                            STATE["bye"]["n"] > max([STATE[k]["n"] for k in STATE if k != "bye"] or [-1])
+                            and (age("auras") is None or age("auras") > 60))
+        out["gameLive"] = bool(live) and not out["loggedOut"]
+
+        # ---- map: the rich collectMap snapshot with the fast position tick merged on top ----
+        m = {}
+        if isinstance(fu, dict) and isinstance(fu.get("map"), dict):
+            m = dict(fu["map"])
+        if pos:
+            p = pos.get("map") or {}
+            for k in ("mapID", "x", "y", "facing", "indoors", "tr", "ag", "fms", "fmax"):
+                if k in p: m[k] = p[k]
+        if m:
+            out["map"] = m
+        out["mapAge"] = age("full")
+        out["posAge"] = age("pos")
+
+        # ---- player / money ----
+        if isinstance(fu, dict) and isinstance(fu.get("player"), dict):
+            out["player"] = fu["player"]
+
+        # ---- bags ----
+        if isinstance(fu, dict) and isinstance(fu.get("bags"), dict):
+            b = fu["bags"]
+            out["bags"] = {"free": b.get("free"), "total": b.get("total"),
+                           "bags": [{k: x.get(k) for k in ("bag", "slots", "free", "name")} for x in b.get("bags", [])],
+                           "items": b.get("items", [])}
+            out["bagsAge"] = age("full")
+
+        # ---- equipped (paper doll rows) ----
+        if isinstance(fu, dict) and isinstance(fu.get("equipped"), list):
+            out["equipped"] = fu["equipped"]
+
+        # ---- action bar: hud (layout) + hudS (state) ----
+        if isinstance(fu, dict) and isinstance(fu.get("actionbar"), dict):
+            out["actionbar"] = fu["actionbar"]
+            out["barAge"] = age("full")
+
+        # ---- character session parts (who / stats / rep / skills / currency / sets / pet ...) ----
+        cd = _g("character")
+        if isinstance(cd, dict):
+            c = cd.get("c") or {}
+            out["char"] = {k: v for k, v in c.items() if k != "sx"}     # sx is the deep stats tree: /raw/character.json only
+            out["charAge"] = age("character")
+
+        # ---- auras ----
         if au:
             now = au.get("now", 0)
             f = lambda lst: [{"n": a.get("n"), "left": (round(a["exp"] - now) if a.get("exp") else None),
                               "me": a.get("me"), "tip": (a.get("tip") or [])[1:]} for a in lst or []]
             out["buffs"], out["debuffs"] = f(au.get("b")), f(au.get("d"))
             out["aurasAge"] = age("auras")
+
+        # ---- party ----
         if pa:
             p = pa.get("p", {})
             out["party"] = [{k: m.get(k) for k in ("n", "c", "lv", "role", "dead", "off", "pt")} for m in p.get("m", [])]
+
+        # ---- quests ----
         if qu:
             q = qu.get("q", {})
             out["quests"] = [{"title": x.get("title"), "lv": x.get("lv"), "zone": x.get("zone"),
                               "done": x.get("done"), "ready": x.get("ready"), "failed": x.get("failed"),
                               "obj": [o.get("t") for o in x.get("obj", [])]} for x in q.get("list", [])]
             out["questFocus"] = q.get("focus")
-        fu = g("full")
-        if fu and isinstance(fu.get("bags"), dict):
-            b = fu["bags"]
-            out["bags"] = {"free": b.get("free"), "total": b.get("total"),
-                           "bags": [{k: x.get(k) for k in ("bag", "slots", "free", "name")} for x in b.get("bags", [])],
-                           "items": [{k: x.get(k) for k in ("bag", "slot", "id", "name", "count", "quality", "itype", "isub", "ilvl", "locked", "bound", "quest")}
-                                     for x in b.get("items", [])]}
-            out["bagsAge"] = age("full")
-        ch = g("chat")
-        if ch and isinstance(ch.get("chat"), dict):
-            out["chat"] = ch["chat"].get("lines", [])[-120:]
-            out["chatCan"] = ch["chat"].get("can")
+
+        # ---- chat ----
+        c = _g("chat")
+        if c and isinstance(c.get("chat"), dict):
+            out["chat"] = c["chat"].get("lines", [])[-120:]
+            out["chatCan"] = c["chat"].get("can")
+
+        # ---- dungeon atlas ----
+        d = _g("dungeon")
+        if d: out["dungeon"] = d
+        return out
+
+def health():
+    with LOCK:
+        ages = {t: _age(t) for t in STATE}
+        ba = _age("beat")
+        aa = ages.get("auras")
+        live = (ba is not None and ba < 30) or (aa is not None and aa < 120)
+        logged_out = ("bye" in STATE and
+                      STATE["bye"]["n"] > max([STATE[k]["n"] for k in STATE if k != "bye"] or [-1]))
+        out = {"helper": HELPERV, "started": int(STARTED), "uptimeS": round(time.time() - STARTED),
+               "log": LOGINFO["path"], "ages": ages, "beatAge": ba, "posAge": ages.get("pos"),
+               "aurasAge": ages.get("auras"), "loggedOut": logged_out,
+               "gameLive": bool(live) and not logged_out}
         return out
 
 def raw(t):
     with LOCK:
         return STATE.get(t, {}).get("doc")
 
-PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>WoW companion</title><style>
-#tabs{display:flex;border-bottom:1px solid #3a3022}#tabs button{flex:1;padding:6px;background:none;border:0;color:#9a8e74;font:inherit}#tabs button.on{color:#f2c75c;border-bottom:2px solid #d4a94a}
-.g{display:flex;flex-wrap:wrap;gap:3px;padding:6px 12px}.it{width:44px;height:44px;border:1px solid #3a3022;border-radius:4px;font-size:10px;overflow:hidden;position:relative;background:#1d1812}.it i{position:absolute;right:2px;bottom:0;font-style:normal;color:#fff;font-size:11px}
-.ch{padding:1px 12px;font-size:12px}
-body{margin:0;background:#14110d;color:#e8dcc0;font:13px -apple-system,system-ui,sans-serif}
-h2{margin:10px 12px 4px;font-size:13px;color:#d4a94a;text-transform:uppercase;letter-spacing:.08em}
-#top{padding:6px 12px;border-bottom:1px solid #3a3022;font-size:14px;color:#f2c75c}
-.row{padding:3px 12px;display:flex;justify-content:space-between;gap:8px}.dim{color:#9a8e74}.bad{color:#e06b5a}.ok{color:#8fcf7a}
-.q{padding:4px 12px}.q b{font-weight:600}.o{margin-left:12px;color:#bdb193;font-size:14px}
-[hidden]{display:none!important}.cols{display:flex;flex-wrap:wrap}.cols>div{flex:1 1 260px;min-width:0}
-</style><div id=top>connecting…</div><div id=tabs><button data-t=info class=on>Info</button><button data-t=bags>Bags</button><button data-t=chat>Chat</button></div>
-<div id=info class=cols><div id=a></div><div id=b></div></div><div id=bags hidden></div><div id=chat hidden></div>
-<script>
-const C={DRUID:'#ff7c0a',PRIEST:'#fff',WARRIOR:'#c69b6d',MAGE:'#3fc7eb',ROGUE:'#fff468',HUNTER:'#aad372',PALADIN:'#f48cba',SHAMAN:'#0070dd',WARLOCK:'#8788ee'};
-const t=s=>s==null?'':s<0?'0s':s>=3600?Math.round(s/3600)+'h':s>=60?Math.round(s/60)+'m':s+'s';
-const e=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-async function tick(){try{const s=await (await fetch('state.json')).json();const m=s.map||{};
-const stale=s.loggedOut||(s.aurasAge||0)>120;document.body.style.opacity=stale?.55:1;
-document.getElementById('top').innerHTML=s.loggedOut?'Not in game <span class=dim>(last data '+Math.round((s.aurasAge||0)/60)+' min ago)</span>':e(m.zone||'—')+(m.subzone?' · '+e(m.subzone):'')+(m.x!=null?` <span class=dim>${(m.x*100).toFixed(1)}, ${(m.y*100).toFixed(1)}</span>`:'');
-let a='';
-a+='<h2>Buffs</h2>'+((s.buffs||[]).map(x=>`<div class=row><span>${e(x.n)}</span><span class=dim>${t(x.left==null?null:x.left-Math.round(s.aurasAge||0))}</span></div>`).join('')||'<div class="row dim">none</div>');
-a+='<h2>Debuffs</h2>'+((s.debuffs||[]).map(x=>`<div class="row bad"><span>${e(x.n)}</span><span>${t(x.left)}</span></div>`).join('')||'<div class="row dim">none</div>');
-a+='<h2>Party</h2>'+((s.party||[]).map(x=>`<div class=row><span style="color:${C[x.c]||'#fff'}">${e(x.n)}${x.off?' <span class=dim>(offline)</span>':''}${x.dead?' <span class=bad>dead</span>':''}</span><span class=dim>${e(x.role||'')} ${x.lv||''}</span></div>`).join('')||'<div class="row dim">solo</div>');
-let b='<h2>Quests</h2>'+((s.quests||[]).map(q=>`<div class=q><b class="${q.ready||q.done?'ok':q.failed?'bad':''}">${e(q.title)}</b> <span class=dim>${q.lv||''}</span>${(q.obj||[]).map(o=>`<div class=o>${e(o)}</div>`).join('')}</div>`).join('')||'<div class="row dim">none</div>');
-const Q=['#9d9d9d','#fff','#1eff00','#0070dd','#a335ee','#ff8000'];
-const bg=s.bags;document.getElementById('bags').innerHTML=bg?`<h2>Bags ${bg.total-bg.free}/${bg.total}</h2><div class=g>`+bg.items.map(i=>`<div class=it style="border-color:${Q[i.quality]||'#3a3022'}" title="${e(i.name)}">${e((i.name||'#'+i.id).slice(0,14))}${i.count>1?`<i>${i.count}</i>`:''}</div>`).join('')+'</div>':'<div class="row dim">no bag data yet</div>';
-document.getElementById('chat').innerHTML=(s.chat||[]).map(l=>`<div class=ch>${e(typeof l==='string'?l:(l.hm?l.hm+' ':'')+(l.ch&&l.ch!=='info'&&l.ch!=='xp'?'['+l.ch+'] ':'')+(l.text||l.m||JSON.stringify(l)))}</div>`).join('')||'<div class="row dim">no chat yet</div>';
-document.getElementById('a').innerHTML=a;document.getElementById('b').innerHTML=b;}
-catch(x){document.getElementById('top').textContent='helper not reachable'}}
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x==b));for(const id of ['info','bags','chat'])document.getElementById(id).hidden=id!=b.dataset.t});
-tick();setInterval(tick,1000);
-</script>"""
+WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+        ".json": "application/json"}
+
+def serve_static(path):
+    """Serve a file from web/ next to this script. Safe basenames only ('/', '..' rejected)."""
+    name = path.lstrip("/") or "index.html"
+    if "/" in name or ".." in name or name.startswith("."):
+        return None
+    ext = os.path.splitext(name)[1].lower()
+    fp = os.path.join(WEB, name)
+    if not os.path.isfile(fp):
+        return None
+    try:
+        with open(fp, "rb") as fh:
+            return fh.read(), MIME.get(ext, "application/octet-stream")
+    except OSError:
+        return None
+
+# Fallback page (used when web/ was not deployed next to the script, e.g. a one-file install on
+# Freyia). The real companion lives in web/ — see the README; deploy the whole wow-helper folder.
+FALLBACK_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>WoW companion</title><style>body{margin:0;background:#14110d;color:#e8dcc0;font:14px -apple-system,system-ui,sans-serif;padding:12px}</style>
+<h2>WoW companion</h2><p>Helper <span id=h>…</span> is running but the <code>web/</code> companion files
+were not found next to the script. Deploy the whole <code>wow-helper/</code> folder (README).</p>
+<pre id=s></pre><script>fetch('health').then(r=>r.json()).then(h=>{h&&(document.getElementById('h').textContent=h.helper+' · log '+(h.log||'none'));});
+fetch('state.json').then(r=>r.json()).then(s=>{document.getElementById('s').textContent=JSON.stringify(s.ages||{},null,1);});</script>"""
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.split('?')[0] == '/state.json':
+        p = self.path.split('?')[0]
+        if p == '/state.json':
             body, ct = json.dumps(snapshot()).encode(), 'application/json'
-        elif self.path.startswith('/raw/') and self.path.endswith('.json'):
-            body, ct = json.dumps(raw(self.path[5:-5])).encode(), 'application/json'
-        elif self.path.split('?')[0] in ('/', '/index.html'):
-            body, ct = PAGE.encode(), 'text/html; charset=utf-8'
+        elif p == '/health':
+            body, ct = json.dumps(health()).encode(), 'application/json'
+        elif p.startswith('/raw/') and p.endswith('.json'):
+            body, ct = json.dumps(raw(p[5:-5])).encode(), 'application/json'
+        elif p.startswith('/'):
+            s = serve_static(p)
+            if s:
+                body, ct = s
+            elif p in ('/', '/index.html'):
+                body, ct = FALLBACK_PAGE.encode(), 'text/html; charset=utf-8'
+            else:
+                self.send_error(404); return
         else:
             self.send_error(404); return
         self.send_response(200)
@@ -185,7 +290,15 @@ if __name__ == '__main__':
     ap.add_argument('--wow', default=r'D:\Games\World of Warcraft')
     ap.add_argument('--port', type=int, default=8744)
     ap.add_argument('--bind', default='0.0.0.0')
+    ap.add_argument('--log', default=None, help='append log here (default: wow_helper.log next to the script)')
     a = ap.parse_args()
+    if a.log is None:
+        a.log = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wow_helper.log')
+    try:
+        sys.stdout = sys.stderr = open(a.log, 'a', buffering=1)
+    except OSError:
+        pass
     threading.Thread(target=follow, args=(a.wow,), daemon=True).start()
-    print('serving on', a.bind, a.port, 'log in', a.wow, flush=True)
+    print(HELPERV, 'serving on', a.bind, a.port, 'log in', a.wow,
+          'web dir', WEB if os.path.isdir(WEB) else '(none — fallback page)', flush=True)
     ThreadingHTTPServer((a.bind, a.port), H).serve_forever()

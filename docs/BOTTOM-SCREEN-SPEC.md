@@ -31,7 +31,19 @@ WoW helper: `wow-helper/wow_helper.py`, runs on Freyia (`C:\Users\Ryielle\wow_he
 It tails `D:\Games\World of Warcraft\_forever_\Logs\General.log`, reassembles `WCB1` multi-part lines
 into JSON documents and serves:
 
-- `/` the page (Info, Bags, Chat tabs), `/state.json` merged snapshot, `/raw/<type>.json` last raw document of a type.
+- `/` the companion page — since 2026-12-17 a **DS Forever-replacement web companion** served from
+  `wow-helper/web/` (index.html/app.js/style.css): tabs **Map · Bags · Character · Actions · Quests ·
+  Info · Chat**. Map = coordinate radar (player arrow with true facing, movement trail from the sample
+  ring, quest pins with distance, POIs, flight nodes, user waypoint, corpse/ghost, group dots via the
+  zone rect); Bags = per-bag grids with quality colours, stacks, quest/locked/bind marks, money;
+  Character = who-line + 19-slot equipment grid + stats/currency from the `character` document;
+  Actions = `hud` layout × `hudS` state (usable/mana/range/charge/cooldown sweeps, GCD + cast bars)
+  with tap cells calling the bridge contract (4.2); Quests/Info/Chat as before. The page dims and
+  labels itself when stale or logged out.
+- `/state.json` merged snapshot (all of the above in one fetch; `full` part-documents merged per key,
+  `character` per `c` part, `hud`/`hudS` merged), `/raw/<type>.json` last raw document of a type.
+- `/health` JSON: log path, per-document age, `gameLive`/`loggedOut` — the app can show a clear
+  error instead of a blank pane (4.1.6 done on the helper side).
 - `loggedOut` means the add-on's "bye" is the newest document and buffs are stale (>60 s).
 
 ## 3. Architecture to keep

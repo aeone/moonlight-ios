@@ -1,9 +1,52 @@
 # WoW Forever companion helper (T3)
 
-Read-only. Tails WoW Forever's `Logs/General.log`, reassembles the WCB1 documents DS Forever's add-ons write there,
-serves `/` (page: zone, buffs/debuffs, party, quests) and `/state.json` on port 8744 for Instruments mode in the iOS fork.
-Writes nothing to the game folder.
+Read-only. Tails WoW Forever's `Logs/General.log`, reassembles the WCB1 documents DS Forever's
+add-ons write there, and serves the **web companion** (the DS Forever-replacement bottom-screen UI)
+for Instruments mode in the iOS fork — and for any browser. Writes nothing to the game folder.
 
-On Freyia: `C:\Users\Ryielle\wow_helper.py`, started by the scheduled task "WoW companion helper" (`Start-ScheduledTask`),
-firewall rule "WoW companion helper 8744" (LocalSubnet, 100.64.0.0/10, 10.0.0.0/8). Address on Nyra: `http://100.117.150.48:8744/`.
-Needs DS Forever's add-ons in `_forever_/Interface/AddOns` (already installed there); health/power/cooldowns are not in their data.
+## What the helper serves
+
+| route | what |
+|---|---|
+| `/` | the companion page (`web/` next to the script): tabs **Map · Bags · Character · Actions · Quests · Info · Chat** |
+| `/state.json` | merged snapshot: map (rich `collectMap` + the fast position tick with the movement trail `tr`), group-member dots (`grp`, converted world→map), `player`, `bags`, `equipped`, `actionbar` (`hud` layout + `hudS` state merged), `char` (character session parts: who/stats/rep/skills/currency/sets), quests, party, auras, chat, dungeon |
+| `/health` | JSON: log path, per-document age, `gameLive` / `loggedOut` — the app can show "helper not reachable / game not running / not logged in" instead of a blank pane |
+| `/raw/<type>.json` | last raw document of a type (`full`, `character` incl. the deep `sx` stats tree, `pos`, `mapart`, …) |
+
+Part-documents are merged: `full` per key and `full.actionbar` per `hud`/`hudS`; `character` per
+`c` part. Live/logout state: a fresh `beat` (in-fight heartbeat) or fresh auras = live; a newest
+`bye` with stale auras = logged out (the page dims itself and says so).
+
+## On Freyia
+
+Deploy the **whole `wow-helper/` folder** to `C:\Users\Ryielle\wow_helper\` (the page reads `web/`
+from next to the script; a fallback page warns when `web/` is missing) and set the scheduled task
+"WoW companion helper" action to `pythonw.exe C:\Users\Ryielle\wow_helper\wow_helper.py` — one-time
+path change from the old one-file `C:\Users\Ryielle\wow_helper.py`. Firewall rule
+"WoW companion helper 8744" (LocalSubnet, 100.64.0.0/10, 10.0.0.0/8). Address on Nyra:
+`http://100.117.150.48:8744/`. The helper appends to `wow_helper.log` next to the script.
+
+Restart: kill python processes whose command line contains `wow_helper.py`, then
+`Start-ScheduledTask -TaskName "WoW companion helper"` (ssh freyia is PowerShell, no `&`).
+
+## Bridge contract (P2, not wired in the app yet)
+
+Action-bar cells that carry a TapPad cell id are clickable and call
+`window.bridge.tap(JSON.stringify({t:"castCell", row:<layerKey>, p:<pos>, cell:<cellId>, id:<spellId>, k:<kind>}))`
+— the page never clicks the game itself; the app resolves cell → stream pixel (spec 4.2). Without
+a bridge the taps are inert.
+
+## Testing offline (no WoW needed)
+
+```
+python3 tests/make_testlog.py /tmp/wc-test      # synthetic WCB1 log shaped like the add-ons write
+python3 wow_helper.py --wow /tmp/wc-test --port 8755 --bind 127.0.0.1
+python3 tests/ticker.py /tmp/wc-test            # optional: simulates walking + live hudS
+```
+
+## Not yet on the wire
+
+Current HP/power are permanently secret on this client (not sent by the add-ons). Real map ART
+tiles (`mapart` fileDataIDs → BLP extraction, DS Forever's CascLib route) and spell icons (icon
+fileDataIDs) are future asset pipelines — the Map tab is a coordinate map and the Actions tab is
+text-based until then. The panes need the add-ons enabled (spec 4.5 / P0).

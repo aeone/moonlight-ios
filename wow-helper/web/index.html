@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WoW companion</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="top"><span id="zone">connecting…</span><span id="badges"></span><span id="chip"></span></div>
+<div id="tabs">
+  <button data-t="map" class="on">Map</button>
+  <button data-t="bags">Bags</button>
+  <button data-t="char">Character</button>
+  <button data-t="bar">Actions</button>
+  <button data-t="quests">Quests</button>
+  <button data-t="info">Info</button>
+  <button data-t="chat">Chat</button>
+</div>
+<div id="off" hidden></div>
+<main>
+  <section id="t-map">
+    <div id="mapwrap"><canvas id="map"></canvas></div>
+    <div id="mapfoot"></div>
+  </section>
+  <section id="t-bags" hidden></section>
+  <section id="t-char" hidden></section>
+  <section id="t-bar" hidden></section>
+  <section id="t-quests" hidden></section>
+  <section id="t-info" hidden></section>
+  <section id="t-chat" hidden></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
