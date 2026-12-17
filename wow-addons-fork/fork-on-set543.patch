@@ -1,0 +1,810 @@
+--- a/WowCompanion/Bags.lua
++++ b/WowCompanion/Bags.lua
+@@ -1183,6 +1183,46 @@
+     return out
+ end
+ 
++-- ryi fork (bags-sort1): THE ROOM'S "SORT BY TYPE" VIEW, display only (the user's pick: the real slots never move; Clean Up is still the
++-- game's own sort). Each item row carries so = its place in the type order (class in CLS's order, junk = poor quality last, then
++-- subclass, quality high first, name, id, bag, slot), so the app draws exactly the order the D-pad walks here (ORD.move, below
++-- moveCursor). The switch is the player's (WowCompanionDB.bagsOrder = "type"; absent = bag order), sent as bags.ctl.sorted.
++local ORD = { CLS = { [0] = 1, [12] = 2, [2] = 3, [4] = 4, [3] = 5, [8] = 6, [7] = 7, [5] = 8, [9] = 9, [1] = 10, [11] = 11, [6] = 12,
++                      [13] = 13, [16] = 14, [15] = 15 }, ranks = {}, COL = 15 }
++function ORD.on() return type(WowCompanionDB) == "table" and WowCompanionDB.bagsOrder == "type" end
++function ORD.set(on)
++    if type(WowCompanionDB) ~= "table" then WowCompanionDB = {} end
++    WowCompanionDB.bagsOrder = on and "type" or nil
++end
++function ORD.num(v, d) v = tonumber(v); if v == nil then return d end; return v end
++function ORD.group(r)
++    if ORD.num(r.quality, 1) == 0 then return 99 end                 -- junk last, whatever its class
++    return ORD.CLS[ORD.num(r.cls, -1)] or 50
++end
++function ORD.less(a, b)
++    local ga, gb = ORD.group(a), ORD.group(b)
++    if ga ~= gb then return ga < gb end
++    local sa, sb = ORD.num(a.sub, 999), ORD.num(b.sub, 999)
++    if sa ~= sb then return sa < sb end
++    local qa, qb = ORD.num(a.quality, 1), ORD.num(b.quality, 1)
++    if qa ~= qb then return qa > qb end
++    local na, nb = type(a.name) == "string" and a.name or "\255", type(b.name) == "string" and b.name or "\255"
++    if na ~= nb then return na < nb end
++    if a.id ~= b.id then return (a.id or 0) < (b.id or 0) end
++    if a.bag ~= b.bag then return a.bag < b.bag end
++    return a.slot < b.slot
++end
++-- every row's so, and ORD.ranks[bag * 1000 + slot] = so (the D-pad's copy of what the app was sent)
++function ORD.rank(items)
++    local list = {}
++    for i, r in ipairs(items) do list[i] = r end
++    table.sort(list, ORD.less)
++    local ranks = {}
++    for i, r in ipairs(list) do r.so = i; ranks[r.bag * 1000 + r.slot] = i end
++    ORD.ranks = ranks
++end
++WC._bagsOrd = ORD                                                  -- ryi fork: for the harness (tools/test_bags_sort.py)
++
+ function WC.collectBags(equipped)            -- fb1: the equipment, when the caller has just collected it (Core's snapshot)
+     -- bags-tip1: no longer forgets every tooltip (that dropped the card back to its stand-in at every refresh); WC._bagsTipKeep
+     -- (after the loop) drops only the items gone from their slots, and a changed link is caught where a tooltip is used
+@@ -1333,7 +1373,8 @@
+     end
+ 
+     if WC._bagsTipKeep then WC._bagsTipKeep(items) end
+-    local here = CTXW.now()             -- bags-take1: a stale ctx no longer labels the buttons SELL / DEPOSIT
++    pcall(ORD.rank, items)                  -- ryi fork (bags-sort1): each row's so (the type order), always sent
++    local here = CTXW.now()            -- bags-take1: a stale ctx no longer labels the buttons SELL / DEPOSIT
+     if here == "mail" and not mailSendShown() then here = nil end
+     WC.bagsPadRows(bags)
+     WC.bagsMoveRows(bags)
+@@ -1819,6 +1860,9 @@
+     if not id then return nil end
+     return "bag " .. ctl.bag .. " " .. ctl.slot .. " " .. id
+ end
++-- ryi fork (Interact i193r2, the top screen's game tooltips): the item the room's cursor shows a tooltip for now (nil = none); Interact's
++-- N.TOP polls it, so the real item tooltip and its worn piece(s) stand on the top screen while the cursor rests on an item
++WC.bagsTipKey = function() return tipKey() end
+ function TIP.link(bag, slot) return S(function() return C_Container.GetContainerItemLink(bag, slot) end) end
+ -- a tooltip the game has finished: lines, and none of them (nor the compare's) the game's "Retrieving item information"
+ function TIP.complete(t)
+@@ -2001,6 +2045,7 @@
+     -- bags-de1: resume = the Disenchant grid lost the pad to a loot pop-up and takes it back when the loot window closes
+     if not ctl.on then return { on = false, note = ctl.note, seq = ctl.seq, open = ctl.open and true or false, shut = BAR.shutList(),
+                                 trash = false,                   -- bags-trash1: this add-on has the trash can (its touch columns)
++                                sorted = ORD.on(),               -- ryi fork (bags-sort1): the room's type order (absent = an older add-on)
+                                 resume = (WC._de and WC._de.resume) and true or nil,
+                                 -- bags-de2 (the user, 2026-12-06: full bags: the grid stays put behind the Make Space pop-up): the waiting
+                                 -- grid's own document rides along, so the room keeps drawing the grid (inert) and never the Bags grid
+@@ -2028,6 +2073,7 @@
+         bar = (ctl.zone == "bar" and ctl.mode == "grid") and BAR.items()[ctl.barAt or 1] or nil,
+         act = ctl.act,
+         trash = ctl.trash and true or false,            -- bags-trash1: destroy mode (false = off; absent = an add-on without the can)
++        sorted = ORD.on(),                              -- ryi fork (bags-sort1): the room's type order (absent = an older add-on)
+         barmenu = BAR.menuDoc(),
+         target = (ctl.mode == "target" and WC._kit) and WC._kit.targetDoc() or nil,   -- bags-kit3: the pick type (cx), for the report
+         bulk = bulk,                                                                 -- bags-de1: the Disenchant grid
+@@ -2083,6 +2129,7 @@
+ -- the D-pad walks the app's grid: 6 columns, each bag its own block, bags in order
+ local function moveCursor(key)
+     ctl.mv = ctl.mv + 1                             -- bags-cur1: every D-pad press on the grid, whatever it does (the app counts the same)
++    if ORD.on() then ORD.move(key); return end      -- ryi fork (bags-sort1): the sorted view's one flat grid
+     local L = BAR.open(); local i
+     for n, e2 in ipairs(L) do if e2.bag == ctl.bag then i = n end end
+     if not i then i = 1; if L[1] then ctl.bag, ctl.slot = L[1].bag, 1 end end
+@@ -2112,6 +2159,48 @@
+     ctl.bag = L[i].bag; ctl.slot = s
+ end
+ 
++-- ryi fork (bags-sort1): the sorted view as the app draws it: ONE grid, COLS a row, no line between bags: the open bags' items in their
++-- so order (ORD.ranks, from the rows last sent), then the empty slots in bag order. Each entry is a real { bag, slot }.
++function ORD.list()
++    local full, empty = {}, {}
++    for _, e in ipairs(BAR.open()) do
++        for s = 1, e.slots do
++            local r = ORD.ranks[e.bag * 1000 + s]
++            if r then full[#full + 1] = { e.bag, s, r } else empty[#empty + 1] = { e.bag, s } end
++        end
++    end
++    table.sort(full, function(a, b) return a[3] < b[3] end)
++    for _, p in ipairs(empty) do full[#full + 1] = p end
++    return full
++end
++-- one D-pad step over ORD.list (BagsCursor.stepFlat, line for line): left / right along the list, up / down a row; Down from the row
++-- above a short last row lands on its last tile; Up from the top row onto the strip (nothing in the hand)
++function ORD.move(key)
++    local L = ORD.list(); local n = #L
++    if n == 0 then
++        if key == "PADDUP" and not ctl.pick then BAR.enter(0) end
++        return
++    end
++    local i = 1
++    for k, p in ipairs(L) do if p[1] == ctl.bag and p[2] == ctl.slot then i = k; break end end
++    local row, col = math.floor((i - 1) / COLS), (i - 1) % COLS
++    if key == "PADDLEFT" then if i > 1 then i = i - 1 end
++    elseif key == "PADDRIGHT" then if i < n then i = i + 1 end
++    elseif key == "PADDUP" then
++        if row > 0 then i = i - COLS
++        elseif not ctl.pick then BAR.enter(col); return end
++    elseif key == "PADDDOWN" then
++        if i + COLS <= n then i = i + COLS
++        elseif row < math.floor((n - 1) / COLS) then i = n end
++    end
++    ctl.bag, ctl.slot = L[i][1], L[i][2]
++end
++-- the switch (the strip's last item, a finger on the header's chip: bmvq 27 then ORD.COL); a display change only, no game action
++function ORD.toggle()
++    ORD.set(not ORD.on())
++    report(ORD.on() and "sorted-type" or "sorted-bag")
++end
++
+ local function firstEmpty()
+     for _, e in ipairs(layout()) do
+         for s = 1, e.slots do if not itemAt(e.bag, s) then return e.bag, s end end
+@@ -3609,6 +3698,7 @@
+     out[#out + 1] = { k = "trash" }                                 -- bags-trash1: the trash can right of Clean Up (destroy mode); bags-trash2
+     if DE.known() then out[#out + 1] = { k = "de" } end            -- bags-de1: the Disenchant grid's icon (the user's pick 5a)
+     out[#out + 1] = { k = "search" }
++    out[#out + 1] = { k = "order" }                                 -- ryi fork (bags-sort1): the header's Sort by type chip, right of Search
+     return out
+ end
+ function BAR.enter(col)
+@@ -3644,6 +3734,8 @@
+         BAR.trashToggle()                                           -- bags-trash1: destroy mode on / off (no game action)
+     elseif it.k == "de" then
+         DE.fromStrip()                                              -- bags-de1: the Disenchant grid (no game action)
++    elseif it.k == "order" then
++        ORD.toggle()                                                -- ryi fork (bags-sort1): bag order / by type (no game action)
+     elseif it.k == "search" then
+         -- THE COMPANION'S OWN KEYBOARD types (the user, 2026-10-09: "Yes, controller keyboard": Chat's, drawn by the app, fed by the app's
+         -- own reader): Bags stands still meanwhile (mode "search": every press is the keyboard's, none acts here), and Start is held
+@@ -5070,6 +5162,7 @@
+     if col == BAR.SEARCH_DONE_COL then BAR.searchDone(); return true end      -- the app's keyboard closed
+     if col == ACT.COMPARE_COL then ACT.menuPick("compare"); return true end   -- bags-act1: the menu's Compare row by touch
+     if col == BAR.TRASH_COL or col == BAR.TRASH_ITEM_COL then WC._bagsTrashTap(col); return true end   -- bags-trash1: the can
++    if col == ORD.COL then ORD.toggle(); return true end                      -- ryi fork (bags-sort1): a finger on the Sort chip
+     if col == DE.TAP_COL then                                                  -- bags-de1: a finger on the strip's Disenchant icon
+         if not ctl.on then tryTake() end
+         if WC._bagsHeldNow() then DE.fromStrip() end
+--- a/WowCompanion/Trail.lua
++++ b/WowCompanion/Trail.lua
+@@ -5679,7 +5679,10 @@
+ -- fight the game hides it itself (SetHideTooltipInCombat); out of one, while tooltips are off, the same motion-only shield lies over each
+ -- container's host (WC.tips.addBox: OUR plain frame, so it is anchored to it, never the container, whose size is a secret), in the
+ -- host's strata and above its frame level (the buttons are its descendants), and comes down when tooltips are on or the host hides.
+-WC.tips = { V = "tt6", FRAMES = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefShoppingTooltip1",
++-- tt6r1 (ryi fork, the user: "let's show both original tooltips on the main screen"): Interact's own top-screen tooltips (WCTopTip,
++-- WCTopCmp1 / 2: the bottom screen's focused item and what it would replace) are never held. WC.tips.exempt[frame] = true: T.holds
++-- answers no for it and T.adopt skips it, so neither "Hide game tooltips" nor the hidden-buffs rule (tt5) dims those frames.
++WC.tips = { V = "tt6r1", exempt = setmetatable({}, { __mode = "k" }), FRAMES = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefShoppingTooltip1",
+                                   "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "NamePlateTooltip", "GameNoHeaderTooltip",
+                                   "BuffFrameTooltip", "GameSmallHeaderTooltip", "PartyMemberBuffTooltip" },
+             -- review of tt4: tooltips with no global name, by their path from one
+@@ -5727,6 +5730,7 @@
+     end
+     -- held now: the tooltips setting, or (tt5) a tooltip of the hidden game buffs
+     function T.holds(fr)
++        if T.exempt[fr] then return false end                            -- tt6r1 (ryi fork): Interact's own top tooltips
+         if T.on then return true end
+         local ok, r = pcall(T.buffTip, fr)
+         return ok and r == true
+@@ -5769,7 +5773,7 @@
+     end
+     -- tt4: ADOPT a tooltip frame: held at its show, every frame, its layout and after its own fillers. Once per frame; never a forbidden one
+     function T.adopt(fr, named)
+-        if type(fr) ~= "table" or T.adopted[fr] then return end
++        if type(fr) ~= "table" or T.adopted[fr] or T.exempt[fr] then return end
+         local okF, forb = pcall(fr.IsForbidden, fr)
+         if okF and forb == true then return end
+         if not named then
+--- a/WowCompanion/Chat.lua
++++ b/WowCompanion/Chat.lua
+@@ -22,7 +22,7 @@
+ local WC = _G.WowCompanion
+ local S, SN, isPlain = WC.S, WC.SN, WC.isPlain
+ 
+-local CHATV = "chat45"     -- chat45 (issue 709: a player hit errors on the loot roll window and the report showed none of them): every Lua error the error-frame hook sees also goes to the app (a "cap" { luaErr = { msg, addon, n } }: the first 200 bytes, the add-on its path names, at most 10 a UI load, as ActionBar's blocked reports); chat44 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1): chat29's one-time chat style switch and its probe wait for this session's hello (WC.onDriven); chat43 (issue #477, voice typing in Russian): typed chat carries UTF-8. Two prefix cells on the command row (chcmd 2 / 3, plain press cells like 1, no secure action; no new row, the pad is full): the NEXT letter cell (code 32..95) types the byte 0x80 / 0xC0 + its code - 32 instead of its letter, so the app spells another script's character (Cyrillic, Greek, CJK ...) as its UTF-8 bytes. The buffer was always bytes (len / hash over bytes, the limits Lua lengths); a delete now takes the whole last UTF-8 character (its continuation bytes and its lead); any typed pick (delete, clear, 14 / 15, send) drops a prefix still waiting, a spacer (chs 36 / 39) does not; chat42 (the user, 2026-11-16: "There is a little white flash animation that happens whenever someone comes online in battlenet. We need to hit that on the top screen and make something similar on the bottom"): the flash is the toast's own glow (SocialToastTemplate's $parentGlowFrame = frame.glow, UI-Toast-Flair, alphaMode ADD; its animIn fades 0 -> 1 in 0.2 s, 1 -> 0 in 0.5 s, played by AlertFrame_PlayIntroAnimation AFTER the frame's show). That animation drives the glow's alpha itself, so the alpha 0 chat40 gave it (and its vertex alpha) did not hold while it played; the veil now also turns the glow's vertex colour black (an added black adds nothing; no animation touches the colour) and is put back on at the glow's own play (a post-hook); its colour comes back with the rest when a toast is the game's again. Alpha / colour only, as before: never Hide / Show / SetScript / a CVar; chat41 (the user's picks, 2026-11-16: "Red in the last minute" and "Yes, all of them"): every other Battle.net toast BNToastFrame shows is veiled on the top screen too and copied over Home's chat, as online / offline are: friend requests (BN_FRIEND_INVITE_ADDED; BN_FRIEND_INVITE_LIST_INITIALIZED = the pending count), broadcasts (BN_CUSTOM_MESSAGE_CHANGED: the text only when it is a plain string, else none and the app says the friend posted a broadcast), community invites (CLUB_INVITATION_ADDED_FOR_SELF: the community's name when plain) and the community-finder invite (CLUB_FINDER_APPLICANT_INVITE_RECIEVED, bnet.lua's toast 7, which the game shows whatever its toast settings say); each only when the game itself would toast it (its CVars, read only; online / offline / broadcast also only when the game can read the friend, as its toast does), the name as before (the character, else the BattleTag before "#", never the account name), the game's toast time (toastDuration, read only) sent as hold; {type "notice", kind "bnet", t = "on" | "off" | "invite" | "pending" | "bcast" | "club"}. Nothing is accepted or declined: the toast only informs. The countdown's red in the last minute is the app's (the add-on's urgent, as sent since chat21); chat40 (the user, 2026-11-16: "the Bnet friends coming online pop ups should appear over my chat similar to the world refreesh prompt. both of those should be getting hidden from the top screen. the world refresh prompt should have blue text and the ! notice part should be a button to trigger the refresh."): the game's shard-transfer toast (ShardTransferImminentFrame + its minimize button) and the Battle.net online / offline toasts (BNToastFrame, toastType 1 / 2 only) are veiled on the top screen (alpha 0 on the frame and its pieces, the glow's vertex alpha 0, the mouse off out of combat; never Hide / Show / a CVar); a Battle.net friend's login / logout is a `notice` {kind "bnet", who = the character or the BattleTag's name, never the account name} when the game itself would toast it (its CVars, read only); chcmd's new column 1 is the refresh notice's "!": the game's own Refresh now (C_PlayerInteractionManager.ShardTransferConfirm, not protected) on the player's press (run on the press itself, TapPad pad6b onPress: a release-only cell can be lost after a controller press), answered {kind "shard", op "go"}; chat39 THE 11-16 TEST BUILD MERGE: feat/big-layout tagged chat37 as well (the top chat strip in the layout editor), kept on top of chat38; chat37 THE TOP CHAT STRIP IN THE LAYOUT EDITOR (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the strip (chat13, shown while the chat module types) stands at its own place PLUS the layout's offset (TapPad pad22 WC.lay.get("chat"), dx / dy in 1080-line pixels, per character; no size: it is laid out for the screen), and WC.chatTop.lay is the piece Hub's editor gathers (its anchor the strip's TOP-centre: the bottom-centre stood 16 px under the screen's edge, where no tap can reach, so the strip could not be moved sideways from its own place - the review of 2026-11-16); chat38 THE 1.0.33 TEST BUILD MERGE (code 1475): fix/t16-singles and feat/wk-chat both tagged chat37, both kept (the QuestTrail filter of issue #400 = chat37n, the message-type checklist = chat37c); chat37n (issue #400, 2026-11-16: "The chat is constantly spammed with 'No player named (name) (realm) is currently playing'"; its report: QuestTrail installed until that start): the chat25 filter asked for QuestTrail's mode (WC.qtMode), which the app no longer turns on since QuestTrail was retired as a quest-tracking mode (2026-11-12), so a QuestTrail still installed whispered its offline peers unfiltered again. The filter now needs only QuestTrail loaded; nothing of QuestTrail is touched (a chat filter on the game's system lines, registered as before), and an answer to your own whisper still shows; chat37c (the user, 2026-11-16: "the messages filter should work different, instead of filtering to one message type I want it to open a menu where I can check a radio box for all of the message types that I care about seeing so that I can mix and match my preferences"): the app's filter is a checklist of the game's Chat Settings boxes, so the game's experience, honor and reputation lines are mirrored too (CHAT_MSG_COMBAT_XP_GAIN / _HONOR_GAIN / _FACTION_CHANGE as "xp" / "honor" / "rep", plain sentences) and skill-ups are their own "skill" (were "system"), each in the game's ChatTypeInfo colour on the top-screen chat; nothing else changes and nothing is written; chat36 (issue #29 review: "the new error-frame hook is tried only when Chat.lua loads and at the login probe, so early load errors (Interact.lua) can be missed while eh still reads 'hook'"): the hook is tried again at every ADDON_LOADED (the error frame's own add-on may load after ours), and the probe tells "hooked before Interact.lua ran" (eh hook) from "hooked after it started" (eh late: an Interact load error may be missed) and counts every message the hook saw, anyone's (ehN: 0 with errors on screen = the hooked method is not the one the game calls); chat35 (issue #29, streaming: "WowCompanion has been blocked from an action only available to the Blizzard UI" - SetPreferredGamepadInteractTarget(), after a Lua error opened the game's error frame): the game's error handler is NOT wrapped any more. chat33's wrapper made the game's own handler run inside a WowCompanion function for EVERY Lua error (anyone's), so the error frame it opens took the gamepad UI's focus as our code - the chain #29's reporter traced to the blocked gamepad bar. Our errors are now read with a secure post-hook on the error frame's own method (hooksecurefunc: the game's code stays the game's); the probe's eh says "hook" (caught) or "none" (no such method on this client: errors not caught); chat34 (#183 review): the "ours" probe also says how far Interact.lua ran (istage: none / top / guard / cap / end, Interact i153) and its version, and whether the error handler is still ours (eh: ours / other / unset), so "loaded, no capture, no errors" is no longer one answer; chat33 (#183, 1.0.25: "Not able to send messages in chat/guild/whisper/party/etc"; its log: every key, type and send answered ok=0, every room's hold "no controller capture", no Interact document in 15 min): the game never ran DS Forever: Interact, so no room could hold the controller and the chat refused all with "the chat is not open". A refusal now says so ("Interact add-on not running"), and one probe per login ("ours") names each DS Forever add-on the game did not load, with the game's reason, and the first Lua errors from our own files (why it did not load is not in that report); chat32: any /command from the composer runs (the secure cell chcmd, armed at the check); chat31: the stand-alone edit box hidden again (BOX_HIDE, the user's pick); chat30: slash commands from the composer (chat prefixes, /w, the game's emotes); chat29: the chat style switch tried again (any value but classic), what it then is reported; chat28: Battle.net whispers mirrored (CHAT_MSG_BN_WHISPER / _INFORM), the sender by character or BattleTag; chat27: the chat style set to Classic once (the user's ruling 2026-11-04); chat26: that only with QuestTrail mode on (WC.qtMode, test61); chat25: "No player named ... is currently playing" kept out while QuestTrail is loaded (WC.notFound); chat24: the edit box's hiding OFF again (BOX_HIDE), its report kept; chat23: it hid the edit box that stands on its own (b-top-chat-bar)
++local CHATV = "chat45r2"   -- chat45r2 (ryi fork: chat43r1 top strip sizing and chat43r2 direct /commands, rebased onto Set 543) chat45 (issue 709: a player hit errors on the loot roll window and the report showed none of them): every Lua error the error-frame hook sees also goes to the app (a "cap" { luaErr = { msg, addon, n } }: the first 200 bytes, the add-on its path names, at most 10 a UI load, as ActionBar's blocked reports); chat44 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1): chat29's one-time chat style switch and its probe wait for this session's hello (WC.onDriven); chat43 (issue #477, voice typing in Russian): typed chat carries UTF-8. Two prefix cells on the command row (chcmd 2 / 3, plain press cells like 1, no secure action; no new row, the pad is full): the NEXT letter cell (code 32..95) types the byte 0x80 / 0xC0 + its code - 32 instead of its letter, so the app spells another script's character (Cyrillic, Greek, CJK ...) as its UTF-8 bytes. The buffer was always bytes (len / hash over bytes, the limits Lua lengths); a delete now takes the whole last UTF-8 character (its continuation bytes and its lead); any typed pick (delete, clear, 14 / 15, send) drops a prefix still waiting, a spacer (chs 36 / 39) does not; chat42 (the user, 2026-11-16: "There is a little white flash animation that happens whenever someone comes online in battlenet. We need to hit that on the top screen and make something similar on the bottom"): the flash is the toast's own glow (SocialToastTemplate's $parentGlowFrame = frame.glow, UI-Toast-Flair, alphaMode ADD; its animIn fades 0 -> 1 in 0.2 s, 1 -> 0 in 0.5 s, played by AlertFrame_PlayIntroAnimation AFTER the frame's show). That animation drives the glow's alpha itself, so the alpha 0 chat40 gave it (and its vertex alpha) did not hold while it played; the veil now also turns the glow's vertex colour black (an added black adds nothing; no animation touches the colour) and is put back on at the glow's own play (a post-hook); its colour comes back with the rest when a toast is the game's again. Alpha / colour only, as before: never Hide / Show / SetScript / a CVar; chat41 (the user's picks, 2026-11-16: "Red in the last minute" and "Yes, all of them"): every other Battle.net toast BNToastFrame shows is veiled on the top screen too and copied over Home's chat, as online / offline are: friend requests (BN_FRIEND_INVITE_ADDED; BN_FRIEND_INVITE_LIST_INITIALIZED = the pending count), broadcasts (BN_CUSTOM_MESSAGE_CHANGED: the text only when it is a plain string, else none and the app says the friend posted a broadcast), community invites (CLUB_INVITATION_ADDED_FOR_SELF: the community's name when plain) and the community-finder invite (CLUB_FINDER_APPLICANT_INVITE_RECIEVED, bnet.lua's toast 7, which the game shows whatever its toast settings say); each only when the game itself would toast it (its CVars, read only; online / offline / broadcast also only when the game can read the friend, as its toast does), the name as before (the character, else the BattleTag before "#", never the account name), the game's toast time (toastDuration, read only) sent as hold; {type "notice", kind "bnet", t = "on" | "off" | "invite" | "pending" | "bcast" | "club"}. Nothing is accepted or declined: the toast only informs. The countdown's red in the last minute is the app's (the add-on's urgent, as sent since chat21); chat40 (the user, 2026-11-16: "the Bnet friends coming online pop ups should appear over my chat similar to the world refreesh prompt. both of those should be getting hidden from the top screen. the world refresh prompt should have blue text and the ! notice part should be a button to trigger the refresh."): the game's shard-transfer toast (ShardTransferImminentFrame + its minimize button) and the Battle.net online / offline toasts (BNToastFrame, toastType 1 / 2 only) are veiled on the top screen (alpha 0 on the frame and its pieces, the glow's vertex alpha 0, the mouse off out of combat; never Hide / Show / a CVar); a Battle.net friend's login / logout is a `notice` {kind "bnet", who = the character or the BattleTag's name, never the account name} when the game itself would toast it (its CVars, read only); chcmd's new column 1 is the refresh notice's "!": the game's own Refresh now (C_PlayerInteractionManager.ShardTransferConfirm, not protected) on the player's press (run on the press itself, TapPad pad6b onPress: a release-only cell can be lost after a controller press), answered {kind "shard", op "go"}; chat39 THE 11-16 TEST BUILD MERGE: feat/big-layout tagged chat37 as well (the top chat strip in the layout editor), kept on top of chat38; chat37 THE TOP CHAT STRIP IN THE LAYOUT EDITOR (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the strip (chat13, shown while the chat module types) stands at its own place PLUS the layout's offset (TapPad pad22 WC.lay.get("chat"), dx / dy in 1080-line pixels, per character; no size: it is laid out for the screen), and WC.chatTop.lay is the piece Hub's editor gathers (its anchor the strip's TOP-centre: the bottom-centre stood 16 px under the screen's edge, where no tap can reach, so the strip could not be moved sideways from its own place - the review of 2026-11-16); chat38 THE 1.0.33 TEST BUILD MERGE (code 1475): fix/t16-singles and feat/wk-chat both tagged chat37, both kept (the QuestTrail filter of issue #400 = chat37n, the message-type checklist = chat37c); chat37n (issue #400, 2026-11-16: "The chat is constantly spammed with 'No player named (name) (realm) is currently playing'"; its report: QuestTrail installed until that start): the chat25 filter asked for QuestTrail's mode (WC.qtMode), which the app no longer turns on since QuestTrail was retired as a quest-tracking mode (2026-11-12), so a QuestTrail still installed whispered its offline peers unfiltered again. The filter now needs only QuestTrail loaded; nothing of QuestTrail is touched (a chat filter on the game's system lines, registered as before), and an answer to your own whisper still shows; chat37c (the user, 2026-11-16: "the messages filter should work different, instead of filtering to one message type I want it to open a menu where I can check a radio box for all of the message types that I care about seeing so that I can mix and match my preferences"): the app's filter is a checklist of the game's Chat Settings boxes, so the game's experience, honor and reputation lines are mirrored too (CHAT_MSG_COMBAT_XP_GAIN / _HONOR_GAIN / _FACTION_CHANGE as "xp" / "honor" / "rep", plain sentences) and skill-ups are their own "skill" (were "system"), each in the game's ChatTypeInfo colour on the top-screen chat; nothing else changes and nothing is written; chat36 (issue #29 review: "the new error-frame hook is tried only when Chat.lua loads and at the login probe, so early load errors (Interact.lua) can be missed while eh still reads 'hook'"): the hook is tried again at every ADDON_LOADED (the error frame's own add-on may load after ours), and the probe tells "hooked before Interact.lua ran" (eh hook) from "hooked after it started" (eh late: an Interact load error may be missed) and counts every message the hook saw, anyone's (ehN: 0 with errors on screen = the hooked method is not the one the game calls); chat35 (issue #29, streaming: "WowCompanion has been blocked from an action only available to the Blizzard UI" - SetPreferredGamepadInteractTarget(), after a Lua error opened the game's error frame): the game's error handler is NOT wrapped any more. chat33's wrapper made the game's own handler run inside a WowCompanion function for EVERY Lua error (anyone's), so the error frame it opens took the gamepad UI's focus as our code - the chain #29's reporter traced to the blocked gamepad bar. Our errors are now read with a secure post-hook on the error frame's own method (hooksecurefunc: the game's code stays the game's); the probe's eh says "hook" (caught) or "none" (no such method on this client: errors not caught); chat34 (#183 review): the "ours" probe also says how far Interact.lua ran (istage: none / top / guard / cap / end, Interact i153) and its version, and whether the error handler is still ours (eh: ours / other / unset), so "loaded, no capture, no errors" is no longer one answer; chat33 (#183, 1.0.25: "Not able to send messages in chat/guild/whisper/party/etc"; its log: every key, type and send answered ok=0, every room's hold "no controller capture", no Interact document in 15 min): the game never ran DS Forever: Interact, so no room could hold the controller and the chat refused all with "the chat is not open". A refusal now says so ("Interact add-on not running"), and one probe per login ("ours") names each DS Forever add-on the game did not load, with the game's reason, and the first Lua errors from our own files (why it did not load is not in that report); chat32: any /command from the composer runs (the secure cell chcmd, armed at the check); chat31: the stand-alone edit box hidden again (BOX_HIDE, the user's pick); chat30: slash commands from the composer (chat prefixes, /w, the game's emotes); chat29: the chat style switch tried again (any value but classic), what it then is reported; chat28: Battle.net whispers mirrored (CHAT_MSG_BN_WHISPER / _INFORM), the sender by character or BattleTag; chat27: the chat style set to Classic once (the user's ruling 2026-11-04); chat26: that only with QuestTrail mode on (WC.qtMode, test61); chat25: "No player named ... is currently playing" kept out while QuestTrail is loaded (WC.notFound); chat24: the edit box's hiding OFF again (BOX_HIDE), its report kept; chat23: it hid the edit box that stands on its own (b-top-chat-bar)
+ local MAX_KEEP = 60          -- ring buffer depth; every document re-sends the whole ring
+ local ring, ringN = {}, 0
+ local dirty = false
+@@ -1011,8 +1011,12 @@
+ 
+ local alphaRefused           -- the chat hide's off switch, further down
+ 
++-- ryi fork (chat43r2): the latest refusal, read by a typed /command's send (n = how many so far, at = its GetTime(), fn = the function)
++local blockSeen = { n = 0, at = -1, fn = nil }
++
+ local function onBlocked(event, addon, fn)
+     local a, f = str(addon) or "?", str(fn) or "?"
++    blockSeen.n, blockSeen.at, blockSeen.fn = blockSeen.n + 1, GetTime(), f
+     if f:find("SetAlpha", 1, true) then alphaRefused() end
+     local key = event .. "|" .. a .. "|" .. f
+     local b = blocked[key]
+@@ -1547,7 +1551,9 @@
+         local ok, f = pcall(ChatFontNormal.GetFont, ChatFontNormal)
+         if ok and type(f) == "string" then font = f end
+     end
+-    local size = px(34.6)                               -- the bottom log's text
++    local sc = e and tonumber(e.s) or 100              -- ryi fork: the layout's size (%), the text only
++    if sc < 50 or sc > 130 then sc = 100 end
++    local size = px(34.6 * sc / 100)                    -- the bottom log's text
+     topGap = px(6)                                      -- 6 px between messages (a wrapped message's rows sit closer still)
+     topBase = px(16 + 16)                               -- 16 px over the screen's edge
+     topX = px(30)
+@@ -1602,10 +1608,10 @@
+ 
+ -- chat37 THE STRIP AS A LAYOUT PIECE (Hub's editor gathers it): its anchor is the strip's TOP-centre (always on the screen, so a tap
+ -- reaches it; the dx / dy saved are the same either way), 1080-line pixels from the top-left;
+--- moved only (smin = smax = 100)
++-- ryi fork: sized too (its text, 50-130 %; the strip keeps its size)
+ WC.chatTop = WC.chatTop or {}
+ WC.chatTop.lay = {
+-    id = "chat", sn = 100, sx = 100, ss = 10,
++    id = "chat", sn = 50, sx = 130, ss = 10,
+     base = function()
+         local W = type(WC.lay) == "table" and WC.lay.screen() or 1920
+         return W / 2, 1080 + 16 - (16 + 425)                         -- (its bottom border 16 under the edge: the top 425 above it)
+@@ -1685,12 +1691,15 @@
+ -- composer runs as the game's own chat box would run it - a secure cell ("chcmd") whose macrotext is the typed line, armed at the
+ -- send's check (out of combat only: a secure attribute cannot change in a fight) and pressed by the app instead of Send
+ local cmdBtn, cmdArmed = nil, false
++-- ryi fork (chat43r2): cmdX.direct = the checked line runs from Send itself (directCmd below), cmdX.n = blockSeen.n when the cell was
++-- armed (one table: the main chunk is at Lua's 200-locals limit)
++local cmdX = { direct = false, n = 0, PROTECTED = "/cast and other protected commands can only be sent out of combat" }
+ local function tack(op, row, col, ok, why, now)
+     tn = tn + 1
+     WC.send(WC.encode({ type = "chatt", v = CHATV, op = op, row = row, col = col, ok = ok and true or false, why = why,
+                         len = #typed.body, h = hashOf(typed.body), tlen = #typed.tgt, th = hashOf(typed.tgt),
+                         into = typed.into, ty = field and "FIELD" or qtype, field = field and field.name or nil, top = topOn(), n = tn,
+-                        cmd = (op == "body" and cmdArmed) or nil }))
++                        cmd = (op == "body" and cmdArmed) or nil, dir = (op == "body" and cmdX.direct) or nil }))
+     letterGen = letterGen + 1
+     if now then return WC.push() end
+     local g = letterGen
+@@ -1769,6 +1778,126 @@
+     return ok, (not ok) and "the game refused it" or nil
+ end
+ 
++-- ryi fork (chat43r2): THE /COMMANDS SEND RUNS ITSELF, inside its own press (chq 23 is a plain cell: the player's tap, a hardware
++-- event, which is all guild / party invites and the rest below need; none of them is protected, so they also work in a fight). The
++-- secure command cell (chcmd 0) is for everything else, out of combat only: it acts on the release, which can be lost after a
++-- controller press (pad5). directCmd(body) -> a runner () -> ok, why, or nil when only the secure cell can run the line.
++-- (one do-block: the main chunk is at Lua's 200-locals limit)
++local directCmd
++do
++local CH = { s = "SAY", say = "SAY", p = "PARTY", party = "PARTY", g = "GUILD", guild = "GUILD", y = "YELL", yell = "YELL",
++             ra = "RAID", raid = "RAID", i = "INSTANCE_CHAT", instance = "INSTANCE_CHAT", e = "EMOTE", em = "EMOTE",
++             me = "EMOTE", emote = "EMOTE" }
++local WHISPERS = { w = true, whisper = true, t = true, tell = true }
++-- the game's function: ns.key (C_*) or the old global
++local function api(ns, key, glob)
++    local t = rawget(_G, ns)
++    if type(t) == "table" and type(t[key]) == "function" then return t[key] end
++    local g = glob and rawget(_G, glob)
++    return type(g) == "function" and g or nil
++end
++local function targetName()
++    local fn = rawget(_G, "GetUnitName")
++    if type(fn) ~= "function" then return nil end
++    local ok, n = pcall(fn, "target", true)
++    return ok and str(n) or nil
++end
++-- /ginvite name (no name: the target, as the game's own slash does)
++local function byName(ns, key, glob, guild)
++    return function(rest, cmd)
++        local who = rest:match("^(%S+)") or targetName()
++        if not who then return false, "write: /" .. cmd .. " name" end
++        if guild and not yes(IsInGuild) then return false, "not in a guild" end
++        local fn = api(ns, key, glob)
++        if not fn then return false, "this build has no /" .. cmd end
++        local ok = pcall(fn, who)
++        return ok, (not ok) and "the game refused it" or nil
++    end
++end
++local function roll(rest, cmd)
++    local lo, hi = rest:match("^(%d+)%s*[%-%s]%s*(%d+)$")
++    if not lo then lo, hi = "1", (rest == "" and "100") or rest:match("^(%d+)$") end
++    if not hi then return false, "write: /" .. cmd .. " or /" .. cmd .. " 50 or /" .. cmd .. " 10-20" end
++    local fn = api("C_RandomRoll", "RandomRoll", "RandomRoll")
++    if not fn then return false, "this build has no /" .. cmd end
++    local ok = pcall(fn, tonumber(lo), tonumber(hi))
++    return ok, (not ok) and "the game refused it" or nil
++end
++local function who(rest, cmd)
++    local fn = api("C_FriendList", "SendWho", "SendWho")
++    if not fn then return false, "this build has no /" .. cmd end
++    local E = rawget(_G, "Enum")
++    local origin = type(E) == "table" and type(E.SocialWhoOrigin) == "table" and E.SocialWhoOrigin.Chat or nil
++    local ok = pcall(fn, rest, origin)
++    return ok, (not ok) and "the game refused it" or nil
++end
++local function status(kind) return function(rest) return sendLine(rest, kind) end end   -- /afk [text], /dnd [text]: the game's own chat types
++local DIRECT = {
++    ginvite = byName("C_GuildInfo", "Invite", "GuildInvite", true), guildinvite = byName("C_GuildInfo", "Invite", "GuildInvite", true),
++    gremove = byName("C_GuildInfo", "Uninvite", "GuildUninvite", true), guildremove = byName("C_GuildInfo", "Uninvite", "GuildUninvite", true),
++    invite = byName("C_PartyInfo", "InviteUnit", "InviteUnit"), inv = byName("C_PartyInfo", "InviteUnit", "InviteUnit"),
++    uninvite = byName("C_PartyInfo", "UninviteUnit", "UninviteUnit"), kick = byName("C_PartyInfo", "UninviteUnit", "UninviteUnit"),
++    afk = status("AFK"), dnd = status("DND"),
++    roll = roll, random = roll, rand = roll, rnd = roll,
++    who = who,
++}
++-- the game's emote commands (/sit, /dance ...) and their tokens, read once from its strings (EMOTE<i>_CMD<j> / EMOTE<i>_TOKEN);
++-- false = this build has none of them (then a lone word is only TRIED as an emote, in combat, as chat30 did)
++local emoteTok = nil
++local function emoteOf(cmd)
++    if emoteTok == nil then
++        emoteTok = false
++        local t, any = {}, false
++        for i = 1, math.min(tonumber(rawget(_G, "MAXEMOTEINDEX")) or 0, 2000) do
++            local tok = rawget(_G, "EMOTE" .. i .. "_TOKEN")
++            if type(tok) == "string" then
++                for j = 1, 9 do
++                    local c = rawget(_G, "EMOTE" .. i .. "_CMD" .. j)
++                    if type(c) == "string" then t[(c:lower():gsub("^/", ""))] = tok; any = true end
++                end
++            end
++        end
++        if any then emoteTok = t end
++    end
++    return emoteTok and emoteTok[cmd] or nil
++end
++local function emote(cmd, tok)
++    local fn = api("C_ChatInfo", "PerformEmote", "DoEmote")
++    if not fn then return false, "this build cannot send emotes" end
++    for _, k in ipairs({ tok or false, cmd:upper(), cmd:sub(1, 1):upper() .. cmd:sub(2) }) do
++        if k then
++            local okE, res = pcall(fn, k)
++            if okE and res ~= false then return true end
++        end
++    end
++    return false, "/" .. cmd .. " is not an emote this can send"
++end
++directCmd = function(body)
++    local cmd, rest = body:match("^/(%S+)%s*(.-)%s*$")
++    if not cmd then return nil end
++    cmd = cmd:lower()
++    if CH[cmd] and rest ~= "" then return function() return sendLine(rest, CH[cmd]) end end
++    if WHISPERS[cmd] and rest:find("%S") then
++        return function()
++            local to, text = rest:match("^(%S+)%s+(.+)$")
++            if not to then return false, "write: /w name message" end
++            local keep = typed.tgt
++            typed.tgt = to
++            local ok, why = sendLine(text, "WHISPER")
++            typed.tgt = keep
++            return ok, why
++        end
++    end
++    if DIRECT[cmd] then return function() return DIRECT[cmd](rest, cmd) end end
++    if rest == "" then
++        local tok = emoteOf(cmd)
++        if tok or (emoteTok == false and InCombatLockdown()) then return function() return emote(cmd, tok) end end
++    end
++    return nil
++end
++end
++WC.chatDirect = function(body) return directCmd(body) ~= nil end
++
+ local function charOf(row, col)
+     if row == "chq" and col >= 24 and col <= 39 then return string.char(8 + col) end      -- 32..47
+     if row == "chr" and col >= 0 and col <= 39 then return string.char(48 + col) end     -- 48..87
+@@ -1821,11 +1950,19 @@
+     elseif op == "tgt" or op == "body" then
+         typed.into = op
+         -- chat32: the send's check (15) arms the command cell with the typed /command (out of combat; never a borrowed field's text)
+-        cmdArmed = false
+-        if op == "body" and not field and typed.body:sub(1, 1) == "/" and cmdBtn and not InCombatLockdown() then
+-            cmdArmed = pcall(cmdBtn.SetAttribute, cmdBtn, "macrotext", typed.body) and true or false
++        cmdArmed, cmdX.direct = false, false
++        -- ryi fork (chat43r2): a line Send runs itself (directCmd) is never armed: dir=true, the app taps Send; a line only the cell can run
++        -- that cannot be armed (a fight) answers ok with the reason, which the app shows instead of tapping anything
++        local why = nil
++        if op == "body" and not field and typed.body:sub(1, 1) == "/" then
++            cmdX.direct = directCmd(typed.body) ~= nil
++            if not cmdX.direct and cmdBtn and not InCombatLockdown() then
++                cmdArmed = pcall(cmdBtn.SetAttribute, cmdBtn, "macrotext", typed.body) and true or false
++                cmdX.n = blockSeen.n
++            end
++            if not cmdX.direct and not cmdArmed then why = InCombatLockdown() and cmdX.PROTECTED or "the command cell is not ready" end
+         end
+-        return tack(op, "chq", col, true, nil, true)
++        return tack(op, "chq", col, true, why, true)
+     end
+     -- SEND: only what THIS addon holds; a borrowed field's text goes to its owner (chat22)
+     if field then
+@@ -1837,32 +1974,19 @@
+     if not body:find("%S") then return tack("send", "chq", col, false, "nothing to send", true) end
+     if body:sub(1, 1) == "/" then
+         -- chat30 (the user, 2026-11-04: "im trying to send /sit and its stopping me"): the chat's own prefixes go to their channel
+-        -- (/s /p /g /y /ra /i /e /me, /w name text); any other word is tried as the game's emote (C_ChatInfo.PerformEmote, the
+-        -- radial's own call: /sit, /dance, /wave ...); anything else is still refused
+-        local cmd, rest = body:match("^/(%S+)%s*(.-)%s*$")
+-        cmd = (cmd or ""):lower()
+-        local CH = { s = "SAY", say = "SAY", p = "PARTY", party = "PARTY", g = "GUILD", guild = "GUILD", y = "YELL", yell = "YELL",
+-                     ra = "RAID", raid = "RAID", i = "INSTANCE_CHAT", instance = "INSTANCE_CHAT", e = "EMOTE", em = "EMOTE",
+-                     me = "EMOTE", emote = "EMOTE" }
++        -- (/s /p /g /y /ra /i /e /me, /w name text), and the game's emotes; ryi fork (chat43r2): plus the commands in DIRECT, all from
++        -- directCmd above, and a refusal the game makes on the way (ADDON_ACTION_BLOCKED / _FORBIDDEN) is said as such
++        local run = directCmd(body)
+         local ok, why
+-        if CH[cmd] and rest ~= "" then
+-            ok, why = sendLine(rest, CH[cmd])
+-        elseif (cmd == "w" or cmd == "whisper" or cmd == "t" or cmd == "tell") and rest:find("%S") then
+-            local who, text = rest:match("^(%S+)%s+(.+)$")
+-            if not who then ok, why = false, "write: /w name message"
+-            else local keep = typed.tgt; typed.tgt = who; ok, why = sendLine(text, "WHISPER"); typed.tgt = keep end
+-        elseif rest == "" and cmd ~= "" and type(C_ChatInfo) == "table" and type(C_ChatInfo.PerformEmote) == "function" then
+-            local token = cmd:upper()
+-            local okE, res = pcall(C_ChatInfo.PerformEmote, token)
+-            ok = okE and res ~= false
+-            if not ok then
+-                local title = cmd:sub(1, 1):upper() .. cmd:sub(2)
+-                okE, res = pcall(C_ChatInfo.PerformEmote, title)
+-                ok = okE and res ~= false
+-            end
+-            why = (not ok) and ("/" .. cmd .. " is not an emote this can send") or nil
++        if run then
++            local n0 = blockSeen.n
++            local okR, a, b = pcall(run)
++            ok, why = okR and a and true or false, (not okR) and "the game refused it" or b
++            if blockSeen.n > n0 then ok, why = false, "the game blocked " .. (blockSeen.fn or "it") end
++        elseif InCombatLockdown() then
++            ok, why = false, cmdX.PROTECTED
+         else
+-            ok, why = false, "only chat (/s /p /g /y /w ...) and emotes (/sit, /dance ...) can be sent from here"
++            ok, why = false, "only chat (/s /p /g /y /w ...), emotes (/sit ...) and /ginvite /invite /roll /who ... can be sent this way"
+         end
+         if ok then typed.body = "" end
+         return tack("send", "chq", col, ok, why, true)
+@@ -1955,9 +2079,14 @@
+                 end
+                 local ran = cmdArmed
+                 cmdArmed = false
++                local why = (not ran) and "the command was not ready" or nil
++                -- ryi fork (chat43r2): the game refused the macro in this very click (its frame): not "sent", the game's reason instead
++                if ran and blockSeen.n > cmdX.n and blockSeen.at == GetTime() then
++                    ran, why = false, "the game blocked it (" .. (blockSeen.fn or "?") .. ")"
++                end
+                 if ran then typed.body = "" end
+                 if not InCombatLockdown() and cmdBtn then pcall(cmdBtn.SetAttribute, cmdBtn, "macrotext", nil) end
+-                tack("send", "chq", 23, ran, (not ran) and "the command was not ready" or nil, true)
++                tack("send", "chq", 23, ran, why, true)
+             end, { onPress = true })
+         padRows.chcmd = ok and row or nil
+     end
+@@ -2016,6 +2145,8 @@
+     end
+     if event == "PLAYER_REGEN_ENABLED" then
+         lastTyping = nil        -- a change that combat held back is tried again, once
++        -- ryi fork (chat43r2): a command armed before a fight and never pressed is cleared, so no later tap runs it
++        if cmdBtn and not cmdArmed then pcall(cmdBtn.SetAttribute, cmdBtn, "macrotext", nil) end
+         return
+     end
+     if BLOCKED_EVENTS[event] then return onBlocked(event, ...) end
+--- a/WowCompanionInteract/Interact.lua
++++ b/WowCompanionInteract/Interact.lua
+@@ -97,7 +97,7 @@
+ 
+ -- i150 (int/1429): combat-nav i144-i148 (combat-proof input, the leave cells, pop-ups with the pad) + accept-space i144-i145
+ -- (Make Space only when the quest gives an item, QuestieDB first)
+-local IV = "i198"     -- bump on every change; i198 (review of i197 / Dialogs d41, the user's picks 12-16: "loot rolls must never fire by accident", "Keep A/B/X while rolls wait"): CAPTURE v26 - a yielding take (the rolls hold) never pre-empts Home's bar cursor (it queues behind the bar: before, the bar flapped open / closed at every Dialogs poll); capture.rolls(on): while a loot roll is open out of a fight no holder's pass leaves A / B / X to the game's roll frame (Character's and Professions' passed B is a click on the room's own close when it closes the window, else the room's sink; the "game asks" A / B the sink), state().pass names only the keys really left; i197 (review of Dialogs d40, the user's pick "Keep A/B/X while rolls wait"): CAPTURE v25 spec.yield - a holder that YIELDS (the dialogs' rolls hold) is pre-empted by any room's take, as the bar cursor always was (told lost("taken")), so a room opened while rolls wait (Bags from the app) gets its keys at once; a yielding take that finds a waiter queued never displaces it (refused "busy": it asks again at its next document); state().pass = the keys the holder leaves to the game (Dialogs keeps the game's roll frame dimmed only while nobody leaves it A / B / X); i196 (the roll cursor, the user 2026-12-16: "Same cursor everywhere"): two iact cells for the app, `rollpad on` / `rollpad off` (asked for after `stay`, so no column above moves): the app's FULL roll window shows out of a fight or not - Dialogs d39's rolls hold (WC.dialogs.rollPad), which sinks the eight keys so the game's own roll frame never answers a press the app's cursor answers; a no-action tap, never acked (as alive); i195 (issue 709: a player hit errors on the loot roll window and could not Need / Greed): each press of our roll cell (ACT.roll) is one short line for the app (WC.dialogs.rollLog, Dialogs d38: the roll id, the roll asked for, who held A / X - one of our holders or the game - and what came of it), never an item or a character name; i194 LOOT-TRADE ITEMS IN THE TRADE BAGS + CURRENCY PURCHASES (fix/trade-currency; the player: "when I tried to trade a loot piece that was looted from a dungeon that is eligible to trade but is soul bound the trade ui doesn't let you select the item", and "Unable to spend undermine reals in booty bay"): the trade's bag list (i139: no soulbound items) keeps a bound item whose tooltip carries the game's BIND_TRADE_TIME_REMAINING line (matched round its %s, any client language; read only for bound items, kept per bag / slot / item id until BAG_UPDATE_DELAYED or 60 s; the row says the time left: `lt`); a vendor item with an extended cost is no longer refused: the doc row carries its costs (icon, amount, name, currency / item id, what the player has), the buy checks every cost and the money, then goes through the game's own MerchantFrame_ConfirmExtendedItemCost (the game buys or shows ITS question - CONFIRM_PURCHASE_TOKEN_ITEM ... - which the player answers; never pressed here; ack why "asks"); CURRENCY_DISPLAY_UPDATE refreshes an open vendor; i193 i193 MAKE SPACE DELETES ON A's KEY-UP (fix/bags-hold-delete; the user on test 1636: "I'm trying to hold to delete but I keeps saying the game kept thay item"; the device: "WCPROBE FILL fired-at-fill ... (A still held)" then "WowCompanion blocked: DeleteCursorItem()"): i189's fire-at-fill ran DeleteCursorItem from the hold's C_Timer, no hardware event, and this client BLOCKS it there; now the fill makes no game call and the hold's release (A's key-up, a hardware event: the path test 1610 deleted through) runs the one delete, blue / purple open their Yes / No on it (its Yes the next press); the test build's switch (LOOT.FILL.on) only logs ("held-to-fill", "fired-at-release ... (A key-up)", then "destroyed" / "refused"); a delete the game kept says why: "the game blocked the delete (ADDON_ACTION_BLOCKED)" when the game said so, else "the game kept that item" (LOOT.lastBlock); i192 THE BANK TAB IS BOUGHT BY THE GAME (issue 667, the player on 1.0.46: "Cannot Purchase Bank Slot"; their log: "WowCompanionInteract forbidden: PurchaseBankTab()"): C_Bank.PurchaseBankTab is the game's own (ADDON_ACTION_FORBIDDEN from any add-on), so our box's Yes could never buy. Purchase is now ONE secure click of the game's own Purchase button (BankFrame.BankPanel.PurchaseButton: its OnClick shows the game's CONFIRM_BUY_BANK_TAB, which Dialogs mirrors on the bottom screen); the player's Yes there is the game's own button and its OnAccept buys. Touch: itrain col 2; X: a binding click of WowCompanionBankBuy. Armed only out of a fight, with the bank open, the game's panel on the tab we show, a tab to buy and the money for it (doc bank.buy); our own box and bkbuy never call the game any more. i191 TEST 1611 MERGE: fix/de-loot-once's i190 and feat/tooltip-scroll's i190, both kept (notes below).
++local IV = "i198r1"   -- bump on every change; i198r1 (ryi fork: the game's own tooltips on the top screen, i193r2, rebased onto Set 543; the soulbound trade section i193r1 is dropped, i194 does that natively) i198 (review of i197 / Dialogs d41, the user's picks 12-16: "loot rolls must never fire by accident", "Keep A/B/X while rolls wait"): CAPTURE v26 - a yielding take (the rolls hold) never pre-empts Home's bar cursor (it queues behind the bar: before, the bar flapped open / closed at every Dialogs poll); capture.rolls(on): while a loot roll is open out of a fight no holder's pass leaves A / B / X to the game's roll frame (Character's and Professions' passed B is a click on the room's own close when it closes the window, else the room's sink; the "game asks" A / B the sink), state().pass names only the keys really left; i197 (review of Dialogs d40, the user's pick "Keep A/B/X while rolls wait"): CAPTURE v25 spec.yield - a holder that YIELDS (the dialogs' rolls hold) is pre-empted by any room's take, as the bar cursor always was (told lost("taken")), so a room opened while rolls wait (Bags from the app) gets its keys at once; a yielding take that finds a waiter queued never displaces it (refused "busy": it asks again at its next document); state().pass = the keys the holder leaves to the game (Dialogs keeps the game's roll frame dimmed only while nobody leaves it A / B / X); i196 (the roll cursor, the user 2026-12-16: "Same cursor everywhere"): two iact cells for the app, `rollpad on` / `rollpad off` (asked for after `stay`, so no column above moves): the app's FULL roll window shows out of a fight or not - Dialogs d39's rolls hold (WC.dialogs.rollPad), which sinks the eight keys so the game's own roll frame never answers a press the app's cursor answers; a no-action tap, never acked (as alive); i195 (issue 709: a player hit errors on the loot roll window and could not Need / Greed): each press of our roll cell (ACT.roll) is one short line for the app (WC.dialogs.rollLog, Dialogs d38: the roll id, the roll asked for, who held A / X - one of our holders or the game - and what came of it), never an item or a character name; i194 LOOT-TRADE ITEMS IN THE TRADE BAGS + CURRENCY PURCHASES (fix/trade-currency; the player: "when I tried to trade a loot piece that was looted from a dungeon that is eligible to trade but is soul bound the trade ui doesn't let you select the item", and "Unable to spend undermine reals in booty bay"): the trade's bag list (i139: no soulbound items) keeps a bound item whose tooltip carries the game's BIND_TRADE_TIME_REMAINING line (matched round its %s, any client language; read only for bound items, kept per bag / slot / item id until BAG_UPDATE_DELAYED or 60 s; the row says the time left: `lt`); a vendor item with an extended cost is no longer refused: the doc row carries its costs (icon, amount, name, currency / item id, what the player has), the buy checks every cost and the money, then goes through the game's own MerchantFrame_ConfirmExtendedItemCost (the game buys or shows ITS question - CONFIRM_PURCHASE_TOKEN_ITEM ... - which the player answers; never pressed here; ack why "asks"); CURRENCY_DISPLAY_UPDATE refreshes an open vendor; i193 i193 MAKE SPACE DELETES ON A's KEY-UP (fix/bags-hold-delete; the user on test 1636: "I'm trying to hold to delete but I keeps saying the game kept thay item"; the device: "WCPROBE FILL fired-at-fill ... (A still held)" then "WowCompanion blocked: DeleteCursorItem()"): i189's fire-at-fill ran DeleteCursorItem from the hold's C_Timer, no hardware event, and this client BLOCKS it there; now the fill makes no game call and the hold's release (A's key-up, a hardware event: the path test 1610 deleted through) runs the one delete, blue / purple open their Yes / No on it (its Yes the next press); the test build's switch (LOOT.FILL.on) only logs ("held-to-fill", "fired-at-release ... (A key-up)", then "destroyed" / "refused"); a delete the game kept says why: "the game blocked the delete (ADDON_ACTION_BLOCKED)" when the game said so, else "the game kept that item" (LOOT.lastBlock); i192 THE BANK TAB IS BOUGHT BY THE GAME (issue 667, the player on 1.0.46: "Cannot Purchase Bank Slot"; their log: "WowCompanionInteract forbidden: PurchaseBankTab()"): C_Bank.PurchaseBankTab is the game's own (ADDON_ACTION_FORBIDDEN from any add-on), so our box's Yes could never buy. Purchase is now ONE secure click of the game's own Purchase button (BankFrame.BankPanel.PurchaseButton: its OnClick shows the game's CONFIRM_BUY_BANK_TAB, which Dialogs mirrors on the bottom screen); the player's Yes there is the game's own button and its OnAccept buys. Touch: itrain col 2; X: a binding click of WowCompanionBankBuy. Armed only out of a fight, with the bank open, the game's panel on the tab we show, a tab to buy and the money for it (doc bank.buy); our own box and bkbuy never call the game any more. i191 TEST 1611 MERGE: fix/de-loot-once's i190 and feat/tooltip-scroll's i190, both kept (notes below).
+ --   i190 THE TOOLTIP'S STICK HOLD (feat/tooltip-scroll; the user, 2026-12-08: "contextual, hold the camera if the tooltip calls for it"): WC.tipStickHold, the right stick kept from the camera while a room's cut tooltip scrolls (Book b107's code 39; a lease). i189 MAKE SPACE FIRE-AT-FILL, TEST BUILDS ONLY (fix/hold-delete-anim; the user on test 1610: "on the deleting Items though it like charges the bar and then it looks like nothing happens and then does it deleting after like a second of nothing"; their pick: "Test fire-at-fill on the Thor"): LOOT.FILL.on (off; in memory only) is turned on only by the screen's "lootfill" cell, which only the app's TEST build taps (MakeSpaceFill.kt); on, Make Space's controller hold deletes the moment the bar fills, A still held (LOOT.msPad: the press's own C_Timer, no second click), the release then does nothing; blue / purple still ask their Yes / No (at the fill); "WCPROBE FILL" lines say fired-at-fill, then destroyed or refused (the game's ADDON_ACTION_BLOCKED / _FORBIDDEN words), and a refused item left on the cursor is cleared back into its slot; off = the release, as before; i188 FIRE WHEN FULL (fix/hold-delete-anim; the user on test 1610, asked "fire when the bar fills or on the release?": "Fire when full"): Quest log full's controller hold abandons the moment A has been held HOLD_SECONDS, still held (LOOT.qfPad: the press's own hold, its C_Timer at the fill; AbandonQuest and its two setters are not protected and need no hardware event), the release then does nothing; let go sooner = the hint, as before; Make Space's item delete is unchanged (on the release: the delete is a cursor pick-up + DeleteCursorItem, kept inside the press's own hardware event); i187 THE 1610 TEST BUILD MERGE: fix/ah-cursor-after-buy's i186 (the AH cursor held after a buy) next to fix/professions-1610's i186 (capture v24 preHide); both kept, their notes below
+ --   i190 NO LOOT WINDOW WHILE THE GAME CLOSES ITS OWN (fix/de-loot-once; the user on test 1610: "the loot window still flashes twice when disenchanting, once to show the loot and another blank window after including the loot all button on it."): the game hides its LootFrame only when its fade-out has run (0.1 s after LOOT_CLOSED) and isOpen trusts the frame, so the document built in that gap carried a loot window - with N.lootPassAt (the Disenchant grid's own loot) already cleared by LOOT_CLOSED, and nothing left in it: the app opened a second, empty window with its Loot All. Once LOOT_CLOSED is heard (and no LOOT_OPENED after it) the document carries no loot window (LOOT.closed); the hold lets go as ever (N.unhide keeps the fading window dark) (older notes as above)
+ --   i186 (fix/professions-1610, the user on test 1609 2026-12-08: "The leather working button works but it opens it on the top screen for like 3 seconds first"): capture v24 preHide - a game window a room is about to take is dark (alpha 0, shielded) from its first frame, inside its opening event, until the room's take holds it; back after a few seconds without the take, at the room's cancel, or with the proof gone (N.preHide). i185 (feat/text-input, the user 2026-12-07: "when looking at certain gear peices you cant see the actual stats on that gear until you go in and look at the prices. thats turbo shit, let me see the stats please."): A GEAR RESULT'S OWN STATS IN THE BROWSE LIST. A result row's tooltip was the game's item-key tooltip (C_TooltipInfo.GetItemKey: the base item; a piece whose stats come with the listing - a random suffix, bonus stats - shows none there), while the listings page reads each listing's own link. Now a gear result under the cursor (or the finger) whose listings the game holds shows its first listing's own link (C_TooltipInfo.GetHyperlink, the compare as before); the game holds none yet: they are asked for once per item key, after the cursor rests N.AH_PEEK_S s and the throttle is ready (C_AuctionHouse.SendSearchQuery), and the tooltip comes with ITEM_SEARCH_RESULTS_UPDATED. Not for commodities, nothing else changes. i184 (feat/text-input, the user 2026-12-07: "when buying something on the AH sometimes I think someone else buys the same thing so it just kinda sits there and looks like you buy something when you dont. I want it to drop that entry or refresh the list where your cursor is currently at so that you can keep going as normal"): A LISTING SOMEONE ELSE BOUGHT. After the game's PlaceBid (press 2, the player's own) AH.placed waits for the game's answer: AUCTION_HOUSE_PURCHASE_COMPLETED = "Bought"; the game's ItemNotFound (AUCTION_HOUSE_SHOW_ERROR, or its red "Item not found." text) = "Already sold" and that listing is dropped from the list at once; no answer in AH.BUY_WAIT s = "No answer from the game". Every ending asks the game for the listings again (SendSearchQuery, after the throttle when it is busy); the cursor keeps its place in the list (N.curAt). Nothing is ever bought again by itself: one press, one PlaceBid. A commodity the game refused (COMMODITY_PURCHASE_FAILED) says so and asks again too. i183 (feat/text-input, the user 2026-12-07: "we whould move the search bar in the AH to be above the reset, its so awkward to get to right now"): the auction house's search bar is its own row under the tabs, its box over Reset; Down from the tabs lands on the search box, Up from Reset comes back to it (the results' top: to Search), Down from the bar goes to Reset (or the results under Search). i182 (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made" and "I want to make an optional button at the top of it to swap to disenchant if its available on the charactor"): capture v23, MAKE SPACE FOR A CRAFT. capture.space(id, req): the room that holds (Professions) asks for Make Space before its craft; it is suspended under it (the v21 suspension, no game window) and resumes when Make Space ends, told spec.resumed("craft", res): "room" (a slot made: the room shows its recipe with Create ready - the craft is NEVER cast from here, the player presses A again: one hardware press per protected cast), "back" (B), "de" (the Disenchant button: Make Space's optional top button, only when the character knows Disenchant; the room goes to the Disenchant grid and asks again when it comes back), "fight". doc.craft = { space, name, icon, de }; ACT.lootde; i181 i181 (feat/disenchant-rework, the user 2026-12-06: "make it only take up the left half, and the loot pop up on the right. so that its not flashing through a ton of screens"): capture v22, a holder may keep ANY loot window it shows itself (spec.lootPass() "own": the Disenchant grid's own result, no pop-up of ours, no late hand-over) and hand it to the ordinary pop-up with capture.lootPop(id) (bags full); a watchdog hands it over when that holder goes. i180 (the user's pick after i179: "Yes, fix the letters"): THE LETTERS ON TWO SHARED CELLS. Each letter had its own ibuy cell: right after a busy AH every ibuy column rested (its 40 results), so a finger's Open drew grey, and letters 41-50 never had one (40 columns). Now "mailrow lo" (letters 1..40) and "mailrow hi" (41..80) on isell, kept for the session; a press names its letter by the iqty cell first (ACT.qty -> MAIL.rowPick, ACT.mailrow), the i174 AH listings' way (tools/interact_tests/t_mailrows.lua); i179 (the user 12-02: "The mailbox open all button stays gray" ... "I think it happens when I buy a ton off of the AH"): THE MAILBOX'S CHROME IS RESERVED. Right after a busy AH visit every iact column was taken or resting (TapPad's 30 s quarantine), so the mailbox's tabs and Open All got none and the app drew them grey (tools/interact_tests/t_mailopenall.lua). Both tabs and Open All are now asked at the top for the whole session, on isell (no always-on user there; InteractRows maps "mailtab" / "mailopenall" there), and the window's Close on iact likewise. And (the user: "on the AH I want the Y glyph to be tied to the search bar instead of the reset button") Y on the AH's Buy tab opens the search box (ahedit text), no longer Reset; i178 (issue 606's feature, the owner's picks 2026-12-01: "Accented letters: hold a letter ..." and "To suggestions: friends, guild and recent mail names as tappable chips"): THE TO BOX'S NAMES. While the To box is typed, doc.mail.send.names lists the names a letter went to this session, the inbox's answerable senders (canReply, never the auction house or an NPC), the friends and the guild (online first), from the game's plain lists (a secret name left out; C_GuildInfo.GuildRoster out of a fight once a minute at most; nothing written); a name of the player's realm without "-Realm" (Ambiguate "mail"); a sent letter says to whom (sentTo / sentN / ck) so the app keeps its recent names. The accents need nothing here: Chat.lua chat43's UTF-8 byte cells already fill the borrowed field; i177 (issue 606, a player 11-30: "when I type in a characters name, it disappears when I move to the subject line"): SEND MAIL KEEPS A BOX'S TYPED WORDS. The typed words reach MAIL.form only through the keyboard's Done; a finger on another box (or Send, a tab) opened that box over the typed one and the words were dropped (the auction house's red Search got the same fix in i167). The app now hands the open box's words over first (the keyboard's own Done) and opens the next box after; here: mailedit on the box already open keeps its typed words (no re-open that put the old value back into Chat's field), and mailsend refuses while a mail box is still open (a letter never goes without the words on the screen, e.g. to the name committed before); i176 (the user's pick for the quest log full screen: "Confirm like delete-item"): the abandon is A HELD 1 s on the quest (Make Space's hold), a short A only hints; the arm / confirm box (qfask / qfyes / qfno) is gone, a row's cell is qfdel (a finger's 1 s hold); i175 (the user, 2026-11-29: "When accepting a quest and my questlog is full, I want to make a new screen that pops up similar to our delete Item screen that basically let's me choose a quest to abandon to make space, sorted by the quests that are low level"): QUEST LOG FULL (LOOT.QF, doc.qfull): our Accept counts the log first, the game's refusal opens it too; grey / low level first; a pick only arms, the box's Abandon is the game's own abandon; then the offer accepted again; i174 (the user, 2026-11-26: "When buying stuff on the AH for some reason the buttons are just staying gray", then "I was in dual screen, its just how its been working. It still works but visually its gray"): an item's listings no longer take ibuy cells of their own beside the browse results' (up to 60 on a 40-column row whose freed columns rest 30 s: opening an item from a long list left its listings no cell, so the app drew Buy Now and the confirm's Buy Now grey while the controller's A still bought); a finger's listing is ONE iact cell, "ahlist", asked whenever the AH is open, with the row's number through the iqty cell just before (AH.pick, as the favourite star's); ACT.ahlist runs ACT.ahrow on that row (press 1 arms, press 2 on the same row within AH_ARM buys: the player's own two presses, as before); no number or an old one is refused; the browse results keep their cells while an item is open, so Back finds them at once; i173 (issue 590, the AH Sell grid: items the game refuses no longer vanish): AH.sellBags also lists the bags' items C_AuctionHouse.IsSellItemValid refuses, in sell.no (no tap cell, no cursor stop), each with the game's own reason as a word - "bound" (the slot's isBound), "quest" (GetContainerItemQuestInfo), "damaged" (GetContainerItemDurability below its most), else "no"; a bag header counts them (x) and a bag with only refused items still gets its header; the report's auction line carries sx (their count) beside sb; i172 (THE 11-19 TEST BUILD MERGE, code 1504: feat/ah-favorites, built on i169 and tagged i172 / i172b, merged on top of i171; i172 = the AH favorites; every i171 change (L / R over the three tabs, Reset on every tab, the Sell form's 14 cells on isell for the whole visit, Y less / X more, Start = Post on Sell) and every i172 / i172b change kept. The cell budget: isell asks the form's 14 cells then "ahfav" (15 fixed cells, the Sell tab's bag items after them); ipick asks "ahcat fav" before the categories, the Filter list and the bag headers; Select is held on the Buy tab only, Start on Sell with an item only, L / R on every tab); i172b (the user's two calls, 2026-11-19): the star is on SELECT, not RT (held the trainer's way, npcExtra PADBACK: the bar's Select listener stands aside while an NPC window holds, and its sink refuses a press while the window keeps Select), RT the game's again; the window OPENS on Favorites when HasFavorites() (the game's QueryAll(AllFavorites) on show; a busy throttle asks again on AUCTION_HOUSE_THROTTLED_SYSTEM_READY); i172 (feat/ah-favorites, the user 2026-11-19: "I should be able to see my favorites list to star in the AH, and also be able to set favorites on things"): the Browse list gets Favorites under Reset (the game's C_AuctionHouse.SearchForFavorites, its results as the browse results; A again folds it, B goes back), and Select (i172b; RT in i172) / a finger on a row's star toggles the item's favourite (C_AuctionHouse.SetFavoriteItem(itemKey, not IsFavoriteItem): NOT restricted, no HasRestrictions, called like SendBrowseQuery through run()); a finger names the row through the iqty cell (k-1 = row k) then the isell "ahfav" cell; both new cells (isell "ahfav", ipick "ahcat fav") stay claimed on every tab while the window is open, so a tab change never frees them into quarantine; i171 (fix/ah-tabs-lr, the user 2026-11-19 on 1502): L / R visit the AH's three tabs in the game's order (Buy, Sell, Auctions; AH.tabStep, no wrap; Sell was skipped); the AH's cell budget - Reset asked on every tab, the Sell form's 14 cells on isell for the whole visit (Duration / Buyout only / Post had no iact column, so the confirm's Post drew grey and Reset lost its cell after a tab change); the quantity is Y less / X more (the user's ruling: Y is the left button on the Nintendo layout); i170 (THE 11-19 TEST BUILD MERGE, code 1502: fix/pet-trainer, built on i165 and tagged i170, merged on top of i169; i170 = the pet trainer; every i169 change (the AH grid, Start Post, Reset, Open All, tooltips, the stay cell) and every i170 / i170b change kept); i170b (same tag, the coordinator 2026-11-19: everything from the bottom screen): a service off the game's visible page is SCROLLED into it first - the add-on asks the app (doc.trainer.pts / ptsn: up or down, rows, the arrow / track / list boxes, the click point) for a real click on the game's own scroll arrow (one row) or track (one page), the shield passing the mouse meanwhile; it looks again every 0.15 s, at most 8 clicks, then "Couldn't reach it in the game's list"; i170 (fix/pet-trainer; the user, 2026-11-19: "the pet training in general is super inconsistent, it opens and doesnt work halfd the time or shows stuff thats already know for the pet regardless of the filter"): every trainer command names its service by identity (name + rank, TRN.key: "train <i> <k>", the slot keyed so too) and the index is looked up again at press time; the list honours the game's three filters by kind, and at a PET trainer a service the pet's own book already has at that rank or higher is known ("used", pk); the pet press is a checked chain (N.petTrain: the game's row looked up again after every list rebuild, the Train cell armed only after the game took OUR selection, disarmed after one Train / a timeout / any doubt; a service off the game's visible page, a tainted window or a press while one is on its way is refused with its reason, never the old select-then-Train that bought the window's own selection); TRAINER_DESCRIPTION_UPDATE / TRAINER_SERVICE_INFO_NAME_UPDATE / UNIT_PET_TRAINING_POINTS / SPELLS_CHANGED refresh an open trainer and TRAINER_SHOW looks again at 0.5 s; i165 THE 11-16 TEST BUILD MERGE, part 3: feat/big-voice tagged i161 as well (= i161v here, voice on the mail and auction boxes), kept on top of i164; i161v (voice1, the user 2026-11-16: voice to text in the message box and ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Every box that takes words ... auction search, mail subject and letter ... Not numbers, mail 'To' names"): X on Send Mail's Subject and letter and on the auction house's search box opens the SAME field as A (ACT.mailedit / ACT.ahedit, the keyboard's field from Chat.lua) with a voice flag, and doc.kbd says v = 1 so the app's keyboard opens on its voice page; the words are copied into the field by the app as typed ones are. Mail's To, the money and the level boxes keep X as before; no game call is added; i164 THE 11-16 TEST BUILD MERGE, part 2: feat/big-disenchant tagged i161 as well (= i161d here, the Disenchant grid's capture spec.lootPass), kept with i161c's spec.lootUnder / resumed: capture v21 carries both; i161d (review of i161d, before release: the auto-loot flag is LOOT.autoOn - as LOOT.auto it overwrote Make Space's auto-loot function of that name at the first LOOT_OPENED, so its delete-then-loot threw; a take made in a fight keeps spec.lootPass too); i161d (bags-de1, the Disenchant grid; the user's list 2026-11-16: "It stays open after each one; B closes it", and their pick 3a: "With your Auto Loot on, the mats go straight to your bags and a small strip shows what you got. With it off, our loot pop-up comes up ... then the grid comes back"): capture v21 spec.lootPass - a holder that asks (the Bags room's Disenchant grid) KEEPS the pad through an AUTO loot window (LOOT_OPENED's autoLoot): no guestLost, no pop-up in the document (the game's window stays dimmed while Auto Loot takes the mats); a loot window still open LOOT.PASS_S after it opened (full bags) takes the ordinary path (the pop-up, Make Space). A loot that is not auto, or any holder that did not ask, is unchanged; nothing written, no Blizzard call; i163 THE 11-16 TEST BUILD MERGE: the 1.0.33 merge (i162m) and feat/loot-popups (i162p) both tagged i162, both kept; i162p (loot-pop, the user 2026-11-16: "I have also noticed that the loot roll window is delayed and buggy, sometimes making me press the button twice to move on or even just taking like 2 second after accepting an input to move on"): a NEW roll's cells are in its very FIRST dialogs document (WC.rollCells gives a roll without cells its cells at once, LOOT.rollCellsFor: START_LOOT_ROLL looked at the dialogs a frame before this file's own document gave the roll its cells, so a touch in that gap found "no tap cell" and had to be made again); the cells skip a roll the player answered (Dialogs d34's WC.dialogs.rolled) as Dialogs' list does, so the two count the same four; ACT.roll refuses a roll already answered ("already rolled": a second press never calls RollOnLoot again); i162m THE 1.0.33 TEST BUILD MERGE (code 1475): feat/wk-containers and fix/wk-bufftips both tagged i161, both kept (capture v21, a loot window over its own room = i161c; the tooltip-hold counts for Trail tt4 = i161t); i161c (wk-containers; the user, 2026-11-16: "opening containers from my bags is a little cluncky, there is not a button although weirdly x does work to open them, it opens the loot menu back in the home room, it should just open the loot menu inside of the bags and then keep the player inside of the bag room."): CAPTURE v21, A LOOT WINDOW OVER ITS OWN ROOM. A room whose spec says the loot is its own (spec.lootUnder(), Bags: a bag item of its own opened a moment ago) is SUSPENDED under the loot window instead of lost: its windows stay hidden, its keys are the loot window's (our sink, its extra keys back to the game), the document says under = the room, and when the loot window closes (looted, B, walked away) the room RESUMES exactly as it was (rel by "resume", spec.resumed("loot"); never "B", so the app stays in the room). Out of a fight only: a fight that starts while it is suspended lets the room go as before (lost "npc"), and a loot window opening in a fight is today's; a waiting take waits on behind the resumed room (an overlay goes over it); the room letting go meanwhile keeps the loot window hidden. Nothing new is called in the game. Review of i161 (the user's words above: "keep the player inside of the bag room"): (1) a take waiting at the resume no longer WINS it (the room told lost "taken", the app sent Home): N.wait does not say when it queued, so a pop-up already waiting behind Bags before the box was opened sent the player Home after every loot - it now waits on behind the resumed room, as v20's resume leaves it; (2) THE DOUBLE B: the loot window's B is our secure close acting on the PRESS (ActionButtonUseKeyDown), so a resume before that B's release handed the release to the room as its own B (Bags left, Home): N.release marks it (N.resumeEat) and the frame / the binding route hand that one release on as its press went (N.resumeEaten), never to the room; nothing else changed; i161t (Trail tt4; the user, 2026-11-16: "tooltips for buffs are still popping up on the top screen even though they are off"): proof.tipc.st = WC.tips.stats(), the counts of what each tooltip hold caught (adopted frames, type hooks on, catches at show / every frame / layout / fillers / type hooks, hover shields up, the last frame a per-frame hold caught) - read only, nothing else changed; i160 (issue #233, a player at a vendor: "I cannot compare whether an item is stronger or weaker than the one I have equipped, or see its sell value"; the user, 2026-11-13: "yes on the triage things"): THE SELL PRICE. The game draws an item's "Sell Price:" as coins from its own tooltip line (C_TooltipInfo line type SellPrice: the copper in `price`, no text of its own - TooltipDataRules.SellPrice -> GameTooltip_OnTooltipAddMoney), and linesOf kept only lines with a left text, so every tooltip we sent (vendors, the Bags room, loot, chat links) lost it. Now that line is kept as { t = the game's SELL_PRICE word + ":", m = the copper } and the app draws the coins (TipStack -> UiKit.TipLine.money); read-only, nothing else changed. Review of i160: a WORN piece's tooltip (the compare entries' lines) leaves it out, as the game's own shopping tooltip does (TooltipDataRules.SellPrice: only when not tooltip.isShopping); i159 (bags-nocmp1, the user 2026-11-13: "the bag items are still showing currently equipped, I dont want to see that, but I do want to see the stat changes at the bottom of that weapon if I equip it"): N.tipOf(key, opt) - opt.nw (the Bags room only, through WC.tipOf) leaves the WORN pieces' tooltips unread: each compare entry carries only the game's stat-change lines (the blank, the header, the changes; dn as before) and nw = true, and the app takes a worn piece's own text from the bags document's equipped rows (read once per gear change) for the Compare sheet; every other caller (vendors, loot rolls, chat links) is unchanged; i158 (bags-act2, review of i157; the user's pick 2026-11-13: "a two-hander compares vs main hand + off hand together"): a build that ignores the paired GetItemComparisonDelta's extra arguments answers the main hand's changes alone - the same lines as the plain form are taken as "not given", so the app counts against both hands instead of labelling the main hand's as the pair's; nothing else changed; i157 (bags-act1, the user's pick 2026-11-13: "a two-hander compares vs main hand + off hand together; empty slot shows all gains"): N.tipOf's compare - a two-hander shows BOTH worn hands, its stat changes against the pair (the game's paired GetItemComparisonDelta; the off hand's entry pair = 16, the main hand's with = 17), an off-hand piece while a two-hander is worn compares with that two-hander, and each compare entry says how many of its last lines are the game's changes (dn) so the app counts its own only where the game gave none; nothing else changed; i156 (bags-tip1, the user 2026-11-13: "the tool tip shows one thing for a half second and has to load the rest"): N.tipOf reads an item's tooltip ONCE - the compare's item (its guid / link) comes from that same read, it was read a second time for it (bags_design_1113.md fix 3); nothing else changed; i155 (issue #88, 1.0.21: "Unable to post items on auctionhouse. button is gray on ever item i try to post"): DIAGNOSTICS ONLY - the cause is not in the report (its summary keeps numbers one level deep, so the Sell form was invisible); the auction document now carries the Sell form in numbers (tn the tab, sb sellable stacks, sw what stops Post: AH.sellWhy's code, sst the post status, sp / sq / sbo / sauto), no behaviour change; i154 (issue #50, 1.0.16: "the ingame mailbox interface itemselection has a problem whn you try to put multiple items into a single mail its very dificult to select the items"): SEND MAIL'S BAG LIST STAYS UP for the next attachment, as the game's own bags do (each right-click attaches one more): after an item goes onto the letter the list closes only when the letter is full; the cursor moves on to the next item that can still go (the one just attached is locked in its slot); when the list closes (B, Close, full) the cursor is on the letter's attachments ("+" or the last one), not back on the tab row; i153 (#183, 1.0.25: "Not able to send messages in chat/guild/whisper/party/etc"; its log had no Interact document and every hold "no controller capture"): WC.interactStage marks how far this file ran (top / guard / cap / end) and WC.interactIV its version, so Chat.lua's login probe can tell "never ran" from "stopped halfway" (nothing else changed); i152 (router-heal): THE ROUTER NEVER STAYS IN ROOM MODE OUT OF A FIGHT (the user, 2026-11-12: "I died and then my jump input just stopped working", "its not just a, inputs work like I can see the button pushing but its not actually doing anything in game"): the player died in a fight, the app's ENTER for the DEATH pop-up landed just AFTER PLAYER_REGEN_ENABLED, its FLIP set wc-mode "room" on all 8 router buttons and N.fightEntered (out of combat) left it - every routed press went to our empty sink until the next fight's end. Now an ENTER out of a fight (N.fight nil: the pull's pre-lockdown window keeps its room mode) clears it at once, and N.modeHeal clears any out-of-fight room mode at every document, PLAYER_REGEN_ENABLED, PLAYER_DEAD / ALIVE / UNGHOST / ENTERING_WORLD and a 1 s watchdog (doc.modeFix counts them); the document always reports doc.routerMode, doc.routerLeave (no fight, no holder) and doc.dead, so the app's reconciler taps LEAVE itself and never ENTERs for a dead player's DEATH pop-up alone; i151 (b-home): B GOES HOME FROM EVERY ROOM IN A FIGHT (the user, 2026-11-12: "ALL ROOMS SHOULD ALWAYS GO HOME WITH B EVEN IN COMBAT"; on 1429 B in the Bags room did nothing after the pull): a room whose own B at its top level lets go through capture.release(id, "B") (Bags, Character, the Spellbook / Talents / Controller book, Calendar, Group Finder, Social, Quests) was answered "tap leave" in a fight and nobody told the app, so Bags stayed on screen holding the pad; now that release asks the app to go Home (doc.fightHome = { n, who }; nothing written, the room still holds until the app's LEAVE tap, which closes its window as before); i150: int/1429, both above; i145 (accept-space): (the user, 2026-11-11, i144 follow-up) QuestieDB is asked BEFORE the starter shortcut: the server checks room for the item a quest hands out before it uses up the starter, so an item-begun quest that hands out ANOTHER item still opens Make Space first with full bags (LOOT.acceptNeedsRoom); i144 (accept-space): ACCEPT WITH FULL BAGS ASKS FOR SPACE ONLY WHEN THE QUEST GIVES AN ITEM (the user, 2026-11-11: "Accepting that quest with a full bag asked me to delete an Item but I didn't actually need more space"; [Ripped Missive] started it): a quest begun from a bag item frees that item's slot, so it is accepted at once; otherwise QuestieDB (when installed) says whether the quest hands out an item (its sourceItemId); unknown = Make Space first as before (LOOT.acceptNeedsRoom); i148 (combat-nav): COMBAT NAV REVIEW FIXES (the user, 2026-11-11: "If I am in combat and press B I should be able to fully navigate everything like normal"): a stray ENTER's "app" holder ends with the fight (released at PLAYER_REGEN_ENABLED, never re-bound); Step 5a's "left behind" looks only at the held window's own frames, counts a fading loot window as closed and looks again every half second of the fight (N.behindCheck), the shields of what closed go at once; a fight that began in the game menu stays the game's to its end (no ENTER, doc.gmFight); while the app shows a pop-up as its box in a fight, A and B are the app's alone (Dialogs d28 WC.dialogs.mirrored); i147: COMBAT NAV STEP 5 (combat_nav_design.md; the user, 2026-11-11: "If I am looting ... my dpad should not stop working"): 5a the fight's leave never unhides a window it could not close (hidden by alpha, the shields kept, N.release waits) until PLAYER_REGEN_ENABLED, when the out-of-combat path takes it back (an NPC window held again, anything else released); 5c a pre-aimed leave per game window (WowCompanionRoomLeave1..7 on Dialogs d27's cells: loot, map, gossip, quest, merchant, trainer, bank; aimed out of combat at each window's own close) and doc.fightLeave names the held window's own one (an npc hold, a room taken mid-fight) - the pull's generic leave stays with the holder it was aimed for (N.fcFor); i146: COMBAT NAV STEP 4 (combat_nav_design.md; the user, 2026-11-11: "If I am in combat and press B I should be able to fully navigate everything like normal"): B in room mode goes to our sink as PAD2 like every other key (wc-room-dest), so the app's own B chain decides; LT + RT + B is the secure escape (wc-esc = the leave button, PadMap m135); B at a held window's top level in a fight never runs the game's close from our code - it steps doc.fightBack and the app taps the LEAVE; doc.npcLeft says a window left with B wants the pad no more; i145: COMBAT NAV STEP 3 (combat_nav_design.md; the user, 2026-11-11: "If I am in combat and press B I should be able to fully navigate everything like normal"): the document reports who has the pad in a fight (fightMode "room" / "game", read back from the router's wc-mode) and the ENTER cell always (fightEnter) for the app's reconciler (PadOwnerSync); room to room in a fight is an IN-PLACE SWAP for every guest holder (the old one lost "taken", nothing written, its window kept hidden by alpha); a stray ENTER holds as the guest "app" (keys swallowed, never the orphan-NPC leave); i144: COMBAT NAV STEP 2 (combat_nav_design.md; the user, 2026-11-11: "everything on the bottom screen breaks in combat"): every pull keeps what holds - a room whatever the Hub's NPC-windows bit, an "npc" hold with it - and ONLY the game menu open at the pull lets go (its lock: doc.gmLock while it shows); the fight hold is built (F.make) and armed (N.armIdle) out of combat at every document, so a /reload in a fight blocks nothing and arms at its end; loot in a fight is the bottom screen's whatever the loot-on-top switch (LOOT.top reads off in the lockdown) and the NPC-windows bit (N.fightLoot); the fight's end gives an "npc" holder its bindings and the grab back (N.check); i143: A QUEST WINDOW ANOTHER ADD-ON CLOSED NEVER STICKS (the user, 2026-11-11: "polestar forced me into accepting a quest ... now my bottom screen is stuck with a blank quest page that wont close"; the log: quest stage "detail", id 0, title "" every 15 s): Polestar accepts INSIDE the game's QUEST_DETAIL, its nested QUEST_FINISHED reached us before our own QUEST_DETAIL, so the window read open forever with nothing in it, and B (Decline: "no quest id") could not close it. Now the game's own quest state decides: no quest (id 0, no title; a greeting with nothing offered) = closed, whatever the order of the events (LOOT.questGone), the open events skip a window already gone, and B on such a window just closes it; i142: PET TRAINING SELECTS THROUGH THE GAME'S OWN ROW (the user, 2026-11-10: "its not doing anything when I train my pet"; the log 17:40: five selects counted, five itrain taps sent, nothing learned - the game's window never took the selection, so its Train button stayed off): the skill's row in the game's trainer list is clicked by a secure "click" cell (itrain col 1) before the Train button (col 0), and a pet skill's cost is checked against the pet's TRAINING POINTS; i141: PET TRAINING by the game's own Train button (issue 90: "Pet training causes an addon error and requires a restart": BuyTrainerService from our code is FORBIDDEN at a pet trainer) - "train <i>" only selects there, the secure row "itrain" clicks ClassTrainerTrainButton; i140: B on an NPC window is a SECURE click of the window's own close button (N.closeAim; ACT.close's CloseMail / CloseLoot ... from our code tainted the controller: the loot-close SetPreferredGamepadInteractTarget error); i139: the trade's bags without soulbound items; the seventh slot opens your soulbound items (equipped first) to be enchanted; the app shows it, so a stale addon is visible. i138: the trade window's controller (the user on test15): X = Trade, Y = the gold, B = Cancel, the left stick moves the cursor, the right stick scrolls the bags; no Trade / Cancel stops; i137: THE TRADE WINDOW (N.trd); i169 (THE 11-19 TEST BUILD MERGE, code 1501: fix/stream-cursor and feat/ah-post-grid BOTH tagged i167; here = i167s, the stay cell, and i167a, the AH grid, with i168 on top of i167a; all kept; i166 stays retired); i168 (the user's rulings on i167, 2026-11-19: "keep x as the stack quantity use a different button for post", then "Start / Menu"): X / Y are the Sell tab's quantity again (- / +, A on it = Max) and Left from its row goes to the grid as before; Post is START (PADFORWARD, kept from the game while an item is in the Sell form, as the trainer keeps Select): press 1 the confirm, Start again (or A) posts; Open All goes on while the next item fits anywhere (a free slot of a bag whose family takes it - profession and reagent bags too - or room on a stack of it) and stops only when it fits nowhere; i167a (ah-post-grid, the user 2026-11-19: "We need to seriously improve the ah experience"): THE SELL TAB is a grid with a folding header per bag (AH.SCOLS a row; A or a touch on a header folds it, ahsfold); picking an item puts the cursor on Post; X is Post (A stays for the fields; the quantity steps with D-pad Left / Right on its row); after a post the form clears at once as the game's own ClearPost and the cursor goes back to the grid cell it came from (or the nearest left), the scroll kept; the throttle ("One moment") is looked at again every half second while it greys Post (the ready event can be missed); a B that closed the keyboard never also steps back (N.kbdB eats its release); a second tap on the selected category goes up a level (collapse / deselect); Reset (ahreset, Y) clears the word, the category and the filters; the item rows' tooltips come from the row's own link and the item key asks with its required level, again when the item data arrives; the mailbox's Open All (mailopenall, X on the inbox) takes every letter's money and items one paced call at a time, never a COD letter, stopping when the bags are full; i167s (fix/stream-cursor; i166 was bags-take4's, taken out, so not reused, the user 2026-11-19 streaming: "the cursor keeps randomly showing on the game"): the iact cell "stay" (ACT.stay -> Dialogs d35's WC.dialogs.stay), the stream's ONE sign of life per newly drawn set of dialogs instead of a click every 5 s; nothing else changed; i165 THE 11-16 TEST BUILD MERGE, part 3: feat/big-voice tagged i161 as well (= i161v here, voice on the mail and auction boxes), kept on top of i164; i161v (voice1, the user 2026-11-16: voice to text in the message box and ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Every box that takes words ... auction search, mail subject and letter ... Not numbers, mail 'To' names"): X on Send Mail's Subject and letter and on the auction house's search box opens the SAME field as A (ACT.mailedit / ACT.ahedit, the keyboard's field from Chat.lua) with a voice flag, and doc.kbd says v = 1 so the app's keyboard opens on its voice page; the words are copied into the field by the app as typed ones are. Mail's To, the money and the level boxes keep X as before; no game call is added; i164 THE 11-16 TEST BUILD MERGE, part 2: feat/big-disenchant tagged i161 as well (= i161d here, the Disenchant grid's capture spec.lootPass), kept with i161c's spec.lootUnder / resumed: capture v21 carries both; i161d (review of i161d, before release: the auto-loot flag is LOOT.autoOn - as LOOT.auto it overwrote Make Space's auto-loot function of that name at the first LOOT_OPENED, so its delete-then-loot threw; a take made in a fight keeps spec.lootPass too); i161d (bags-de1, the Disenchant grid; the user's list 2026-11-16: "It stays open after each one; B closes it", and their pick 3a: "With your Auto Loot on, the mats go straight to your bags and a small strip shows what you got. With it off, our loot pop-up comes up ... then the grid comes back"): capture v21 spec.lootPass - a holder that asks (the Bags room's Disenchant grid) KEEPS the pad through an AUTO loot window (LOOT_OPENED's autoLoot): no guestLost, no pop-up in the document (the game's window stays dimmed while Auto Loot takes the mats); a loot window still open LOOT.PASS_S after it opened (full bags) takes the ordinary path (the pop-up, Make Space). A loot that is not auto, or any holder that did not ask, is unchanged; nothing written, no Blizzard call; i163 THE 11-16 TEST BUILD MERGE: the 1.0.33 merge (i162m) and feat/loot-popups (i162p) both tagged i162, both kept; i162p (loot-pop, the user 2026-11-16: "I have also noticed that the loot roll window is delayed and buggy, sometimes making me press the button twice to move on or even just taking like 2 second after accepting an input to move on"): a NEW roll's cells are in its very FIRST dialogs document (WC.rollCells gives a roll without cells its cells at once, LOOT.rollCellsFor: START_LOOT_ROLL looked at the dialogs a frame before this file's own document gave the roll its cells, so a touch in that gap found "no tap cell" and had to be made again); the cells skip a roll the player answered (Dialogs d34's WC.dialogs.rolled) as Dialogs' list does, so the two count the same four; ACT.roll refuses a roll already answered ("already rolled": a second press never calls RollOnLoot again); i162m THE 1.0.33 TEST BUILD MERGE (code 1475): feat/wk-containers and fix/wk-bufftips both tagged i161, both kept (capture v21, a loot window over its own room = i161c; the tooltip-hold counts for Trail tt4 = i161t); i161c (wk-containers; the user, 2026-11-16: "opening containers from my bags is a little cluncky, there is not a button although weirdly x does work to open them, it opens the loot menu back in the home room, it should just open the loot menu inside of the bags and then keep the player inside of the bag room."): CAPTURE v21, A LOOT WINDOW OVER ITS OWN ROOM. A room whose spec says the loot is its own (spec.lootUnder(), Bags: a bag item of its own opened a moment ago) is SUSPENDED under the loot window instead of lost: its windows stay hidden, its keys are the loot window's (our sink, its extra keys back to the game), the document says under = the room, and when the loot window closes (looted, B, walked away) the room RESUMES exactly as it was (rel by "resume", spec.resumed("loot"); never "B", so the app stays in the room). Out of a fight only: a fight that starts while it is suspended lets the room go as before (lost "npc"), and a loot window opening in a fight is today's; a waiting take waits on behind the resumed room (an overlay goes over it); the room letting go meanwhile keeps the loot window hidden. Nothing new is called in the game. Review of i161 (the user's words above: "keep the player inside of the bag room"): (1) a take waiting at the resume no longer WINS it (the room told lost "taken", the app sent Home): N.wait does not say when it queued, so a pop-up already waiting behind Bags before the box was opened sent the player Home after every loot - it now waits on behind the resumed room, as v20's resume leaves it; (2) THE DOUBLE B: the loot window's B is our secure close acting on the PRESS (ActionButtonUseKeyDown), so a resume before that B's release handed the release to the room as its own B (Bags left, Home): N.release marks it (N.resumeEat) and the frame / the binding route hand that one release on as its press went (N.resumeEaten), never to the room; nothing else changed; i161t (Trail tt4; the user, 2026-11-16: "tooltips for buffs are still popping up on the top screen even though they are off"): proof.tipc.st = WC.tips.stats(), the counts of what each tooltip hold caught (adopted frames, type hooks on, catches at show / every frame / layout / fillers / type hooks, hover shields up, the last frame a per-frame hold caught) - read only, nothing else changed; i160 (issue #233, a player at a vendor: "I cannot compare whether an item is stronger or weaker than the one I have equipped, or see its sell value"; the user, 2026-11-13: "yes on the triage things"): THE SELL PRICE. The game draws an item's "Sell Price:" as coins from its own tooltip line (C_TooltipInfo line type SellPrice: the copper in `price`, no text of its own - TooltipDataRules.SellPrice -> GameTooltip_OnTooltipAddMoney), and linesOf kept only lines with a left text, so every tooltip we sent (vendors, the Bags room, loot, chat links) lost it. Now that line is kept as { t = the game's SELL_PRICE word + ":", m = the copper } and the app draws the coins (TipStack -> UiKit.TipLine.money); read-only, nothing else changed. Review of i160: a WORN piece's tooltip (the compare entries' lines) leaves it out, as the game's own shopping tooltip does (TooltipDataRules.SellPrice: only when not tooltip.isShopping); i159 (bags-nocmp1, the user 2026-11-13: "the bag items are still showing currently equipped, I dont want to see that, but I do want to see the stat changes at the bottom of that weapon if I equip it"): N.tipOf(key, opt) - opt.nw (the Bags room only, through WC.tipOf) leaves the WORN pieces' tooltips unread: each compare entry carries only the game's stat-change lines (the blank, the header, the changes; dn as before) and nw = true, and the app takes a worn piece's own text from the bags document's equipped rows (read once per gear change) for the Compare sheet; every other caller (vendors, loot rolls, chat links) is unchanged; i158 (bags-act2, review of i157; the user's pick 2026-11-13: "a two-hander compares vs main hand + off hand together"): a build that ignores the paired GetItemComparisonDelta's extra arguments answers the main hand's changes alone - the same lines as the plain form are taken as "not given", so the app counts against both hands instead of labelling the main hand's as the pair's; nothing else changed; i157 (bags-act1, the user's pick 2026-11-13: "a two-hander compares vs main hand + off hand together; empty slot shows all gains"): N.tipOf's compare - a two-hander shows BOTH worn hands, its stat changes against the pair (the game's paired GetItemComparisonDelta; the off hand's entry pair = 16, the main hand's with = 17), an off-hand piece while a two-hander is worn compares with that two-hander, and each compare entry says how many of its last lines are the game's changes (dn) so the app counts its own only where the game gave none; nothing else changed; i156 (bags-tip1, the user 2026-11-13: "the tool tip shows one thing for a half second and has to load the rest"): N.tipOf reads an item's tooltip ONCE - the compare's item (its guid / link) comes from that same read, it was read a second time for it (bags_design_1113.md fix 3); nothing else changed; i155 (issue #88, 1.0.21: "Unable to post items on auctionhouse. button is gray on ever item i try to post"): DIAGNOSTICS ONLY - the cause is not in the report (its summary keeps numbers one level deep, so the Sell form was invisible); the auction document now carries the Sell form in numbers (tn the tab, sb sellable stacks, sw what stops Post: AH.sellWhy's code, sst the post status, sp / sq / sbo / sauto), no behaviour change; i154 (issue #50, 1.0.16: "the ingame mailbox interface itemselection has a problem whn you try to put multiple items into a single mail its very dificult to select the items"): SEND MAIL'S BAG LIST STAYS UP for the next attachment, as the game's own bags do (each right-click attaches one more): after an item goes onto the letter the list closes only when the letter is full; the cursor moves on to the next item that can still go (the one just attached is locked in its slot); when the list closes (B, Close, full) the cursor is on the letter's attachments ("+" or the last one), not back on the tab row; i153 (#183, 1.0.25: "Not able to send messages in chat/guild/whisper/party/etc"; its log had no Interact document and every hold "no controller capture"): WC.interactStage marks how far this file ran (top / guard / cap / end) and WC.interactIV its version, so Chat.lua's login probe can tell "never ran" from "stopped halfway" (nothing else changed); i152 (router-heal): THE ROUTER NEVER STAYS IN ROOM MODE OUT OF A FIGHT (the user, 2026-11-12: "I died and then my jump input just stopped working", "its not just a, inputs work like I can see the button pushing but its not actually doing anything in game"): the player died in a fight, the app's ENTER for the DEATH pop-up landed just AFTER PLAYER_REGEN_ENABLED, its FLIP set wc-mode "room" on all 8 router buttons and N.fightEntered (out of combat) left it - every routed press went to our empty sink until the next fight's end. Now an ENTER out of a fight (N.fight nil: the pull's pre-lockdown window keeps its room mode) clears it at once, and N.modeHeal clears any out-of-fight room mode at every document, PLAYER_REGEN_ENABLED, PLAYER_DEAD / ALIVE / UNGHOST / ENTERING_WORLD and a 1 s watchdog (doc.modeFix counts them); the document always reports doc.routerMode, doc.routerLeave (no fight, no holder) and doc.dead, so the app's reconciler taps LEAVE itself and never ENTERs for a dead player's DEATH pop-up alone; i151 (b-home): B GOES HOME FROM EVERY ROOM IN A FIGHT (the user, 2026-11-12: "ALL ROOMS SHOULD ALWAYS GO HOME WITH B EVEN IN COMBAT"; on 1429 B in the Bags room did nothing after the pull): a room whose own B at its top level lets go through capture.release(id, "B") (Bags, Character, the Spellbook / Talents / Controller book, Calendar, Group Finder, Social, Quests) was answered "tap leave" in a fight and nobody told the app, so Bags stayed on screen holding the pad; now that release asks the app to go Home (doc.fightHome = { n, who }; nothing written, the room still holds until the app's LEAVE tap, which closes its window as before); i150: int/1429, both above; i145 (accept-space): (the user, 2026-11-11, i144 follow-up) QuestieDB is asked BEFORE the starter shortcut: the server checks room for the item a quest hands out before it uses up the starter, so an item-begun quest that hands out ANOTHER item still opens Make Space first with full bags (LOOT.acceptNeedsRoom); i144 (accept-space): ACCEPT WITH FULL BAGS ASKS FOR SPACE ONLY WHEN THE QUEST GIVES AN ITEM (the user, 2026-11-11: "Accepting that quest with a full bag asked me to delete an Item but I didn't actually need more space"; [Ripped Missive] started it): a quest begun from a bag item frees that item's slot, so it is accepted at once; otherwise QuestieDB (when installed) says whether the quest hands out an item (its sourceItemId); unknown = Make Space first as before (LOOT.acceptNeedsRoom); i148 (combat-nav): COMBAT NAV REVIEW FIXES (the user, 2026-11-11: "If I am in combat and press B I should be able to fully navigate everything like normal"): a stray ENTER's "app" holder ends with the fight (released at PLAYER_REGEN_ENABLED, never re-bound); Step 5a's "left behind" looks only at the held window's own frames, counts a fading loot window as closed and looks again every half second of the fight (N.behindCheck), the shields of what closed go at once; a fight that began in the game menu stays the game's to its end (no ENTER, doc.gmFight); while the app shows a pop-up as its box in a fight, A and B are the app's alone (Dialogs d28 WC.dialogs.mirrored); i147: COMBAT NAV STEP 5 (combat_nav_design.md; the user, 2026-11-11: "If I am looting ... my dpad should not stop working"): 5a the fight's leave never unhides a window it could not close (hidden by alpha, the shields kept, N.release waits) until PLAYER_REGEN_ENABLED, when the out-of-combat path takes it back (an NPC window held again, anything else released); 5c a pre-aimed leave per game window (WowCompanionRoomLeave1..7 on Dialogs d27's cells: loot, map, gossip, quest, merchant, trainer, bank; aimed out of combat at each window's own close) and doc.fightLeave names the held window's own one (an npc hold, a room taken mid-fight) - the pull's generic leave stays with the holder it was aimed for (N.fcFor); i146: COMBAT NAV STEP 4 (combat_nav_design.md; the user, 2026-11-11: "If I am in combat and press B I should be able to fully navigate everything like normal"): B in room mode goes to our sink as PAD2 like every other key (wc-room-dest), so the app's own B chain decides; LT + RT + B is the secure escape (wc-esc = the leave button, PadMap m135); B at a held window's top level in a fight never runs the game's close from our code - it steps doc.fightBack and the app taps the LEAVE; doc.npcLeft says a window left with B wants the pad no more; i145: COMBAT NAV STEP 3 (combat_nav_design.md; the user, 2026-11-11: "If I am in combat and press B I should be able to fully navigate everything like normal"): the document reports who has the pad in a fight (fightMode "room" / "game", read back from the router's wc-mode) and the ENTER cell always (fightEnter) for the app's reconciler (PadOwnerSync); room to room in a fight is an IN-PLACE SWAP for every guest holder (the old one lost "taken", nothing written, its window kept hidden by alpha); a stray ENTER holds as the guest "app" (keys swallowed, never the orphan-NPC leave); i144: COMBAT NAV STEP 2 (combat_nav_design.md; the user, 2026-11-11: "everything on the bottom screen breaks in combat"): every pull keeps what holds - a room whatever the Hub's NPC-windows bit, an "npc" hold with it - and ONLY the game menu open at the pull lets go (its lock: doc.gmLock while it shows); the fight hold is built (F.make) and armed (N.armIdle) out of combat at every document, so a /reload in a fight blocks nothing and arms at its end; loot in a fight is the bottom screen's whatever the loot-on-top switch (LOOT.top reads off in the lockdown) and the NPC-windows bit (N.fightLoot); the fight's end gives an "npc" holder its bindings and the grab back (N.check); i143: A QUEST WINDOW ANOTHER ADD-ON CLOSED NEVER STICKS (the user, 2026-11-11: "polestar forced me into accepting a quest ... now my bottom screen is stuck with a blank quest page that wont close"; the log: quest stage "detail", id 0, title "" every 15 s): Polestar accepts INSIDE the game's QUEST_DETAIL, its nested QUEST_FINISHED reached us before our own QUEST_DETAIL, so the window read open forever with nothing in it, and B (Decline: "no quest id") could not close it. Now the game's own quest state decides: no quest (id 0, no title; a greeting with nothing offered) = closed, whatever the order of the events (LOOT.questGone), the open events skip a window already gone, and B on such a window just closes it; i142: PET TRAINING SELECTS THROUGH THE GAME'S OWN ROW (the user, 2026-11-10: "its not doing anything when I train my pet"; the log 17:40: five selects counted, five itrain taps sent, nothing learned - the game's window never took the selection, so its Train button stayed off): the skill's row in the game's trainer list is clicked by a secure "click" cell (itrain col 1) before the Train button (col 0), and a pet skill's cost is checked against the pet's TRAINING POINTS; i141: PET TRAINING by the game's own Train button (issue 90: "Pet training causes an addon error and requires a restart": BuyTrainerService from our code is FORBIDDEN at a pet trainer) - "train <i>" only selects there, the secure row "itrain" clicks ClassTrainerTrainButton; i140: B on an NPC window is a SECURE click of the window's own close button (N.closeAim; ACT.close's CloseMail / CloseLoot ... from our code tainted the controller: the loot-close SetPreferredGamepadInteractTarget error); i139: the trade's bags without soulbound items; the seventh slot opens your soulbound items (equipped first) to be enchanted; the app shows it, so a stale addon is visible. i138: the trade window's controller (the user on test15): X = Trade, Y = the gold, B = Cancel, the left stick moves the cursor, the right stick scrolls the bags; no Trade / Cancel stops; i137: THE TRADE WINDOW (N.trd)
+@@ -3270,10 +3270,13 @@
+         if doc.auction and AH.tab == "sell" then key = nil end
+         if key ~= N.tsKey then N.ts, N.tsKey = 0, key end
+         if key then doc.tip = N.tipOf(key) end
++        -- i193r2 (ryi fork): the top screen's game tooltips follow this tooltip (N.TOP); none = none there
++        N.topKey = (doc.tip and not doc.tip.none) and key or nil
+         -- the loot window compares AUTOMATICALLY (X is Loot All there): hold-X belongs to the other windows
+         N.tipCmp = (doc.tip and doc.tip.cmp and not doc.loot) and true or false
+     else
+         N.look = nil
++        N.topKey = nil
+     end
+     if N.capCheck then N.capCheck() end      -- v13: a hold taken / let go inside the document's own sync
+     if N.backSync then N.backSync() end      -- v14: B bound to the guest's back only while it closes a shown window
+@@ -5211,6 +5214,75 @@
+ local function questItemID(kind, i)
+     return TN(function() local _, _, _, _, _, id = GetQuestItemInfo(kind, i); return id end)
+ end
++-- i193r2 (ryi fork): the link of the item a look key shows: the tooltip data's own, else read by the key (nil for none)
++function N.itemLinkOf(key, data)
++    local link = type(data) == "table" and TS(function() return data.hyperlink end) or nil
++    if link and link:find("item:") then return link end
++    if type(key) ~= "string" then return nil end
++    local w = {}
++    for word in key:gmatch("%S+") do w[#w + 1] = word end
++    local a, b = tonumber(w[2]), tonumber(w[3])
++    local function ok(l) return type(l) == "string" and l:find("item:") and l or nil end
++    if (w[1] == "bag" or w[1] == "sell" or w[1] == "tradein") and a and b then
++        return ok(TS(function() return C_Container.GetContainerItemLink(a, b) end))
++    elseif w[1] == "buy" and a then return ok(TS(function() return GetMerchantItemLink(a) end))
++    elseif w[1] == "loot" and a then return ok(TS(function() return GetLootSlotLink(a) end))
++    elseif w[1] == "roll" and a then return ok(TS(function() return GetLootRollItemLink(a) end))
++    elseif w[1] == "link" and w[2] and w[2]:match("^item:") then return w[2]
++    elseif w[1] == "ahrow" and a then return ok(N.ahRowLink(a))
++    elseif w[1] == "ahres" and a then return ok(N.ahResLink(a))
++    end
++    return nil
++end
++-- i193r2 (ryi fork): an item's stats ({ [key] = value }, C_Item.GetItemStats or the old GetItemStats), nil for none
++function N.statsOf(link)
++    if type(link) ~= "string" then return nil end
++    local ok, t = CALL(function() return C_Item.GetItemStats(link) end)
++    if not (ok and type(t) == "table") then ok, t = CALL(function() return GetItemStats(link) end) end
++    if not (ok and type(t) == "table") then return nil end
++    local out = {}
++    pcall(function()
++        for k, v in pairs(t) do
++            local key, val = TS(function() return k end), TN(function() return v end)
++            if key and key ~= "" and val then out[key] = val end
++        end
++    end)
++    return out
++end
++-- i193r2 (ryi fork): THE STAT CHANGES COUNTED HERE where the game gives none (C_TooltipComparison absent or empty on this client):
++-- [newLink]'s stats less the sum of [worn] (links; a two-hander's both hands), as the game writes them ("+9 Stamina" green, "-3 Spirit"
++-- red, the colour on the whole line as N.tipOf's own lines), the new item's stats first (by key), then what only the worn ones have.
++-- The labels are the game's own (_G[key], as Bags' statsOf). Nil when the new item's stats cannot be read.
++function N.ownDelta(newLink, worn)
++    local nw = N.statsOf(newLink)
++    if not nw then return nil end
++    local w = {}
++    for _, l in ipairs(worn or {}) do
++        for k, v in pairs(N.statsOf(l) or {}) do w[k] = (w[k] or 0) + v end
++    end
++    local function label(k)
++        local s = TS(function() return _G[k] end)
++        if s and s ~= "" and not s:find("%%") then return s end
++        return k
++    end
++    local function num(v)
++        local a = math.abs(v)
++        local s = (a == math.floor(a)) and string.format("%d", a) or string.format("%.1f", a)
++        return (v < 0 and "-" or "+") .. s
++    end
++    local keys, seen, out = {}, {}, {}
++    for k in pairs(nw) do keys[#keys + 1] = k end
++    table.sort(keys)
++    local function add(k, d)
++        if math.abs(d) > 1e-9 then out[#out + 1] = { t = num(d) .. " " .. label(k), c = d > 0 and "00ff00" or "ff2020" } end
++    end
++    for _, k in ipairs(keys) do seen[k] = true; add(k, nw[k] - (w[k] or 0)) end
++    local rest = {}
++    for k in pairs(w) do if not seen[k] then rest[#rest + 1] = k end end
++    table.sort(rest)
++    for _, k in ipairs(rest) do add(k, -w[k]) end
++    return out
++end
+ -- i159 (bags-nocmp1): opt.nw = no worn tooltips (the compare entries carry only the game's stat changes; see IV)
+ function N.tipOf(key, opt)
+     if type(key) ~= "string" or not C_TooltipInfo then return nil end
+@@ -5313,6 +5385,21 @@
+                                 if #l - n0 - 2 > 0 then entry.dn = #l - n0 - 2 end
+                             end
+                         end
++                        -- i193r2 (ryi fork): the game gave no changes (no C_TooltipComparison on this client, or an empty answer):
++                        -- counted here from the items' own stats (N.ownDelta), the same lines and `dn`, so every room shows them
++                        if not paired and not entry.dn then
++                            local newLink = N.itemLinkOf(key, data)
++                            local worn = { link }
++                            if entry.with then worn[2] = TS(function() return GetInventoryItemLink("player", entry.with) end) end
++                            local own = newLink and link and N.ownDelta(newLink, worn)
++                            if own and #own > 0 then
++                                local n0 = #l
++                                l[#l + 1] = { t = " " }
++                                l[#l + 1] = { t = TS(function() return ITEM_DELTA_DESCRIPTION end) or "If you replace this item, the following stat changes will occur:", c = "ffd100" }
++                                for _, dl in ipairs(own) do l[#l + 1] = dl end
++                                entry.dn = #l - n0 - 2
++                            end
++                        end
+                         cmp[#cmp + 1] = entry
+                     end
+                 end
+@@ -5334,6 +5421,203 @@
+ -- the tooltip of a key, with the compare and its stat changes, for other rooms (Bags: "bag <bag> <slot> <itemID>")
+ -- i159: opt = { nw = true } (Bags): the compare without the worn pieces' tooltips, only the game's stat changes
+ WC.tipOf = function(key, opt) return N.tipOf(key, opt) end
++
++-- ---------------------------------------------------------------- i193r2 (ryi fork): THE GAME'S OWN TOOLTIPS ON THE TOP SCREEN
++-- The user: "stat changes, and let's show both original tooltips on the main screen". While the bottom screen shows an item's tooltip
++-- (the Bags room's cursor: WC.bagsTipKey; a vendor / loot / quest / trade / auction window's cursor or finger: N.topKey, the key of the
++-- document's doc.tip), the game's real item tooltip of that item and the tooltip(s) of what it would replace stand on the TOP screen,
++-- side by side at its right edge, so other add-ons' lines (SimpleUpgrade's ...) show there as they would on the game's own. Only the
++-- item under the cursor (never Bags' read-ahead), after it rests TOP.REST s; hidden as soon as no key is given (focus gone, room or
++-- window closed, the bottom tooltip gone).
++-- OUR OWN FRAMES ONLY: WCTopTip (GameTooltipTemplate) and WCTopCmp1 / 2 (ShoppingTooltipTemplate where the client has it), filled by
++-- their own Set* (SetBagItem, SetMerchantItem, SetLootItem, SetHyperlink, ... and SetInventoryItem for the worn pieces). The global
++-- GameTooltip / ShoppingTooltip1/2 and the game's comparison manager are never called, so it is the same in a fight and out of one
++-- (none of these frames is protected; nothing is secure). Trail's "Hide game tooltips" exempts them (WC.tips.exempt, tt6r1).
++-- The switch: WowCompanionDB.topTips == false turns it off (/wci toptip off | on); on by default.
++do   -- (a block: Interact's main chunk is near Lua's 200-local limit)
++local TOP = { REST = 0.12, TICK = 0.1, REFRESH = 0.3, X = 16, Y = 190, GAP = 4, key = nil, want = nil, since = 0, at = 0, acc = 0,
++              dirty = false, tip = nil, cmp = {} }
++N.TOP = TOP
++function TOP.wanted() return not (type(WowCompanionDB) == "table" and WowCompanionDB.topTips == false) end
++-- the slots the item compares against (as N.tipOf: a two-hander both hands; an off-hand piece under a worn two-hander that one)
++function TOP.slots(id)
++    local loc = id and TS(function() return select(4, C_Item.GetItemInfoInstant(id)) end)
++    local slots = loc and EQUIP_SLOTS[loc]
++    if not slots then return nil end
++    if loc == "INVTYPE_2HWEAPON" then return { 16, 17 } end
++    if (loc == "INVTYPE_WEAPONOFFHAND" or loc == "INVTYPE_SHIELD" or loc == "INVTYPE_HOLDABLE")
++       and not TN(function() return GetInventoryItemID("player", 17) end) then
++        local ml = TS(function() return GetInventoryItemLink("player", 16) end)
++        local mloc = ml and TS(function() return select(4, C_Item.GetItemInfoInstant(ml)) end)
++        if mloc == "INVTYPE_2HWEAPON" then return { 16 } end
++    end
++    return slots
++end
++-- the frames, made once (nil when the client cannot make them)
++function TOP.frames()
++    if TOP.tip then return TOP.tip end
++    if type(CreateFrame) ~= "function" then return nil end
++    local parent = _G.UIParent
++    local ok, tip = pcall(CreateFrame, "GameTooltip", "WCTopTip", parent, "GameTooltipTemplate")
++    if not ok or type(tip) ~= "table" then return nil end
++    local function own(f)
++        if type(WC.tips) == "table" and type(WC.tips.exempt) == "table" then WC.tips.exempt[f] = true end
++        pcall(function() f:SetFrameStrata("TOOLTIP") end)
++        pcall(function() f:SetClampedToScreen(true) end)
++        pcall(function() f:EnableMouse(false) end)
++        pcall(function() f.supportsItemComparison = false end)   -- the template's own compare (if any) never runs on ours
++        pcall(function() f:Hide() end)
++    end
++    own(tip)
++    for i = 1, 2 do
++        local okC, c = pcall(CreateFrame, "GameTooltip", "WCTopCmp" .. i, parent, "ShoppingTooltipTemplate")
++        if not okC or type(c) ~= "table" then okC, c = pcall(CreateFrame, "GameTooltip", "WCTopCmp" .. i, parent, "GameTooltipTemplate") end
++        if okC and type(c) == "table" then
++            own(c)
++            -- "Currently Equipped" over each worn piece (the game's own words)
++            pcall(function()
++                local fs = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
++                fs:SetPoint("BOTTOMLEFT", c, "TOPLEFT", 4, 2)
++                fs:SetText(TS(function() return CURRENTLY_EQUIPPED end) or "Currently Equipped")
++                c.wcHead = fs
++            end)
++            TOP.cmp[i] = c
++        end
++    end
++    -- a compare started anywhere on our tooltip uses our compare frames, never the game's ShoppingTooltip1 / 2
++    pcall(function() tip.shoppingTooltips = { TOP.cmp[1], TOP.cmp[2] } end)
++    TOP.tip = tip
++    return tip
++end
++-- fill [tip] with the item of look key [key] (its own Set*); true when it was given something to show
++function TOP.fill(tip, key)
++    local w = {}
++    for word in key:gmatch("%S+") do w[#w + 1] = word end
++    local k, a, b, c = w[1], tonumber(w[2]), tonumber(w[3]), tonumber(w[4])
++    local function call(m, ...)
++        if type(tip[m]) ~= "function" then return false end
++        return (pcall(tip[m], tip, ...))
++    end
++    if (k == "bag" or k == "sell" or k == "tradein") and a and b then return call("SetBagItem", a, b)
++    elseif k == "buy" and a then return call("SetMerchantItem", a)
++    elseif k == "back" and a then return call("SetBuybackItem", a)
++    elseif k == "loot" and a then return call("SetLootItem", a)
++    elseif k == "roll" and a then return call("SetLootRollItem", a)
++    elseif k == "tslot" and b then return call(w[2] == "p" and "SetTradePlayerItem" or "SetTradeTargetItem", b)
++    elseif k == "tradeench" and w[2] == "inv" and b then return call("SetInventoryItem", "player", b)
++    elseif k == "tradeench" and w[2] == "bag" and b and c then return call("SetBagItem", b, c)
++    elseif k == "qitem" and (w[2] == "choice" or w[2] == "reward") and b then return call("SetQuestItem", w[2], b)
++    elseif k == "reward" and b then return call("SetQuestItem", "choice", b)
++    elseif k == "link" and w[2] and w[2]:match("^item:") then return call("SetHyperlink", w[2])
++    elseif k == "ahrow" or k == "ahres" or k == "ahbuy" then
++        local link = N.itemLinkOf(key)
++        if link then return call("SetHyperlink", link) end
++        local id = lookSource(key)
++        if id then return call("SetItemByID", id) end
++    end
++    return false
++end
++-- the item id behind [key] (for its compare slots)
++function TOP.idOf(key)
++    local id = lookSource(key)
++    if not id then
++        local q, i = key:match("^qitem (%a+) (%d+)$")
++        if q then id = questItemID(q, tonumber(i)) end
++        local ci = key:match("^reward %d+ (%d+)$")
++        if ci then id = questItemID("choice", tonumber(ci)) end
++    end
++    if not id then
++        local link = N.itemLinkOf(key)
++        id = link and TN(function() return (C_Item.GetItemInfoInstant(link)) end)
++    end
++    return id
++end
++function TOP.hide()
++    if TOP.tip then pcall(TOP.tip.Hide, TOP.tip) end
++    for _, c in pairs(TOP.cmp) do pcall(c.Hide, c) end
++    TOP.key = nil
++end
++-- show [key]'s item and what it would replace (nothing shown = all hidden)
++function TOP.show(key)
++    local tip = TOP.frames()
++    if not tip then return end
++    local parent = _G.UIParent
++    pcall(function()
++        tip:SetOwner(parent, "ANCHOR_NONE")
++        tip:ClearAllPoints()
++        tip:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -TOP.X, -TOP.Y)
++    end)
++    local filled = TOP.fill(tip, key)
++    local n = filled and TN(function() return tip:NumLines() end) or 0
++    if not (n and n > 0) then TOP.hide(); return end
++    pcall(tip.Show, tip)
++    TOP.key, TOP.at = key, (GetTime() or 0)
++    -- the worn pieces, left of it, right to left
++    local id = (key:match("^tradeench inv")) and nil or TOP.idOf(key)
++    local slots = id and TOP.slots(id) or {}
++    local used, prev = 0, tip
++    for _, sl in ipairs(slots) do
++        local c = TOP.cmp[used + 1]
++        if c and TN(function() return GetInventoryItemID("player", sl) end) then
++            local ok = pcall(function()
++                c:SetOwner(parent, "ANCHOR_NONE")
++                c:ClearAllPoints()
++                c:SetPoint("TOPRIGHT", prev, "TOPLEFT", -TOP.GAP, 0)
++                c:SetInventoryItem("player", sl)
++            end)
++            if ok and (TN(function() return c:NumLines() end) or 0) > 0 then
++                pcall(c.Show, c); used = used + 1; prev = c
++            end
++        end
++    end
++    for i = used + 1, #TOP.cmp do pcall(TOP.cmp[i].Hide, TOP.cmp[i]) end
++end
++-- the key the bottom screen shows a tooltip for now: the Bags room's cursor, else an NPC window's (nil = none)
++function TOP.current()
++    if not TOP.wanted() then return nil end
++    if type(WC.bagsTipKey) == "function" then
++        local ok, k = pcall(WC.bagsTipKey)
++        if ok and type(k) == "string" then return k end
++    end
++    return N.topKey
++end
++function TOP.tick(elapsed)
++    TOP.acc = TOP.acc + (elapsed or 0)
++    if TOP.acc < TOP.TICK then return end
++    TOP.acc = 0
++    local key = TOP.current()
++    local now = GetTime() or 0
++    if not key then
++        if TOP.key or TOP.want then TOP.want = nil; TOP.hide() end
++        return
++    end
++    if key ~= TOP.want then TOP.want, TOP.since = key, now end
++    if key ~= TOP.key then
++        -- a new item: the old one goes at once, the new one once the cursor rests
++        if TOP.key then TOP.hide() end
++        if now - TOP.since >= TOP.REST then TOP.dirty = false; TOP.show(key) end
++    elseif TOP.dirty and now - TOP.at >= TOP.REFRESH then
++        TOP.dirty = false; TOP.show(key)                                  -- the bags or the worn pieces changed: filled again
++    end
++end
++do
++    local ok, drv = pcall(CreateFrame, "Frame")
++    if ok and type(drv) == "table" then
++        pcall(function()
++            drv:SetScript("OnUpdate", function(_, e) pcall(TOP.tick, e) end)
++            for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "MERCHANT_UPDATE" }) do
++                pcall(drv.RegisterEvent, drv, ev)
++            end
++            drv:SetScript("OnEvent", function() if TOP.key then TOP.dirty = true end end)
++        end)
++    end
++end
++function ACT.toptip(a)
++    if type(WowCompanionDB) ~= "table" then WowCompanionDB = {} end
++    if a == "off" then WowCompanionDB.topTips = false; TOP.hide() elseif a == "on" then WowCompanionDB.topTips = nil end
++    return true, "top tooltips " .. (TOP.wanted() and "on" or "off")
++end
++end
+ function ACT.look(a, b, c, d)
+     local key = table.concat({ a, b, c, d }, " ")
+     if not (a and canLook(key)) then return false, "nothing to look at" end
