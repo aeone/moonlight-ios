@@ -10,11 +10,11 @@ import StreamProtocol
                                                             UITableViewDataSource, UITableViewDelegate {
     private let catalog: SillCatalog
     private let bar = UIScrollView()
-    private let barStack = UIStackView()
+    private let barRow = UIView()          // frame-laid rows: rebuilt often, so no Auto Layout
     private let modes = UISegmentedControl(items: ["Apps", "Menus"])
     private let apps: UICollectionView
     private let menuBar = UIScrollView()
-    private let menuStack = UIStackView()
+    private let menuRow = UIView()
     private let backButton = UIButton(type: .system)
     private let menuTitle = UILabel()
     private let items = UITableView(frame: .zero, style: .plain)
@@ -24,6 +24,8 @@ import StreamProtocol
     private var stack: [(item: MacMenuItem, items: [MacMenuItem])] = []
     private var shownVersion: Int?
     private var lastBarKey = ""
+    private var lastMenuKey: String?
+    private var reloadPending = false
 
     private static var savedMode = 0
 
@@ -40,9 +42,7 @@ import StreamProtocol
         overrideUserInterfaceStyle = .dark
 
         bar.showsHorizontalScrollIndicator = false
-        barStack.axis = .horizontal
-        barStack.spacing = 6
-        bar.addSubview(barStack)
+        bar.addSubview(barRow)
         addSubview(bar)
 
         modes.selectedSegmentIndex = Self.savedMode
@@ -56,9 +56,7 @@ import StreamProtocol
         addSubview(apps)
 
         menuBar.showsHorizontalScrollIndicator = false
-        menuStack.axis = .horizontal
-        menuStack.spacing = 4
-        menuBar.addSubview(menuStack)
+        menuBar.addSubview(menuRow)
         addSubview(menuBar)
 
         backButton.setImage(UIImage(systemName: "chevron.left"), for: .normal)
@@ -94,16 +92,16 @@ import StreamProtocol
         super.layoutSubviews()
         let w = bounds.width, h = bounds.height
         bar.frame = CGRect(x: 0, y: 4, width: w, height: 66)
-        let barSize = barStack.systemLayoutSizeFitting(CGSize(width: UIView.layoutFittingCompressedSize.width, height: 62))
-        barStack.frame = CGRect(x: 8, y: 2, width: barSize.width, height: 62)
-        bar.contentSize = CGSize(width: barSize.width + 16, height: 66)
+        let barW = Self.row(barRow.subviews, spacing: 6, height: 62) { _ in 104 }
+        barRow.frame = CGRect(x: 8, y: 2, width: barW, height: 62)
+        bar.contentSize = CGSize(width: barW + 16, height: 66)
         modes.frame = CGRect(x: 8, y: 76, width: min(w - 16, 260), height: 30)
         let top: CGFloat = 112
         apps.frame = CGRect(x: 0, y: top, width: w, height: h - top)
         menuBar.frame = CGRect(x: 0, y: top, width: w, height: 36)
-        let menuSize = menuStack.systemLayoutSizeFitting(CGSize(width: UIView.layoutFittingCompressedSize.width, height: 32))
-        menuStack.frame = CGRect(x: 8, y: 2, width: menuSize.width, height: 32)
-        menuBar.contentSize = CGSize(width: menuSize.width + 16, height: 36)
+        let menuW = Self.row(menuRow.subviews, spacing: 4, height: 32) { ceil($0.sizeThatFits(CGSize(width: 400, height: 32)).width) }
+        menuRow.frame = CGRect(x: 8, y: 2, width: menuW, height: 32)
+        menuBar.contentSize = CGSize(width: menuW + 16, height: 36)
         let listTop = top + 40
         backButton.frame = CGRect(x: 4, y: listTop, width: 36, height: 30)
         menuTitle.frame = CGRect(x: 44, y: listTop, width: w - 52, height: 30)
@@ -111,9 +109,29 @@ import StreamProtocol
         note.frame = CGRect(x: 16, y: listTop + 4, width: w - 32, height: 80)
     }
 
+    /// Lays views left to right; returns the row's width.
+    private static func row(_ views: [UIView], spacing: CGFloat, height: CGFloat, width: (UIView) -> CGFloat) -> CGFloat {
+        var x: CGFloat = 0
+        for v in views {
+            let w = width(v)
+            v.frame = CGRect(x: x, y: 0, width: w, height: height)
+            x += w + spacing
+        }
+        return max(0, x - spacing)
+    }
+
     // MARK: Catalog
 
-    @objc private func catalogChanged() { reload() }
+    /// Changes come in bursts (an icon per app, a thumbnail per window): one reload per burst.
+    @objc private func catalogChanged() {
+        if reloadPending { return }
+        reloadPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.reloadPending = false
+            self.reload()
+        }
+    }
 
     private func reload() {
         reloadBar()
@@ -132,13 +150,13 @@ import StreamProtocol
         let key = "\(catalog.active)|\(catalog.display)/\(catalog.displays)|" + catalog.windows.map { "\($0.id):\($0.title)" }.joined(separator: ",")
         if key == lastBarKey {
             // Only the pictures changed
-            for case let b as SourceButton in barStack.arrangedSubviews {
+            for case let b as SourceButton in barRow.subviews {
                 if let id = b.windowID, let t = catalog.thumbnails[id] { b.picture.image = t }
             }
             return
         }
         lastBarKey = key
-        barStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        barRow.subviews.forEach { $0.removeFromSuperview() }
 
         let desktopActive: Bool = { if case .desktop = catalog.active { return true }; return false }()
         let desk = SourceButton(windowID: nil)
@@ -148,7 +166,7 @@ import StreamProtocol
         desk.label.text = catalog.displays >= 2 ? "Desktop \(catalog.display)/\(catalog.displays)" : "Desktop"
         desk.selectedLook = desktopActive
         desk.addTarget(self, action: #selector(desktopTapped), for: .touchUpInside)
-        barStack.addArrangedSubview(desk)
+        barRow.addSubview(desk)
 
         for win in catalog.windows {
             let b = SourceButton(windowID: win.id)
@@ -162,7 +180,7 @@ import StreamProtocol
                 UIAction(title: "Minimize", image: UIImage(systemName: "minus.circle")) { _ in c.command(.minimize, window: win.id) },
                 UIAction(title: "Close", image: UIImage(systemName: "xmark.circle"), attributes: .destructive) { _ in c.command(.close, window: win.id) },
             ])
-            barStack.addArrangedSubview(b)
+            barRow.addSubview(b)
         }
         setNeedsLayout()
     }
@@ -224,7 +242,11 @@ import StreamProtocol
     // MARK: Menus
 
     private func reloadMenuBar() {
-        menuStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let openID = stack.first?.item.id
+        let key = "\(catalog.menuStale)|\(String(describing: openID))|" + catalog.menus.map { "\($0.id)\($0.title ?? "")\($0.enabled ?? true)" }.joined(separator: ",")
+        if key == lastMenuKey { return }
+        lastMenuKey = key
+        menuRow.subviews.forEach { $0.removeFromSuperview() }
         for (i, m) in catalog.menus.enumerated() {
             var cfg = UIButton.Configuration.gray()
             cfg.title = m.title
@@ -235,7 +257,7 @@ import StreamProtocol
             b.isEnabled = (m.enabled ?? true) && !catalog.menuStale
             if let open = stack.first, open.item.id == m.id { b.configuration?.baseBackgroundColor = UIColor(white: 0.45, alpha: 1) }
             b.addTarget(self, action: #selector(topMenuTapped(_:)), for: .touchUpInside)
-            menuStack.addArrangedSubview(b)
+            menuRow.addSubview(b)
         }
         setNeedsLayout()
     }
@@ -355,9 +377,6 @@ private final class SourceButton: UIButton {
         label.isUserInteractionEnabled = false
         addSubview(picture)
         addSubview(label)
-        translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 104).isActive = true
-        heightAnchor.constraint(equalToConstant: 62).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
