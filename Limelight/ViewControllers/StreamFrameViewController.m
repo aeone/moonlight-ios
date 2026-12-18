@@ -37,8 +37,8 @@
 #import <AVFoundation/AVDisplayCriteria.h>
 #import <AVKit/AVDisplayManager.h>
 #import <AVKit/UIWindow.h>
-#import "SillInputHook.h"
 #endif
+#import "SillInputHook.h"
 
 @interface AVDisplayCriteria()
 @property(readonly) int videoDynamicRange;
