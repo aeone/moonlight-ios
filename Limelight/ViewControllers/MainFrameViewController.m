@@ -26,6 +26,9 @@
 #import "TemporaryApp.h"
 #import "IdManager.h"
 #import "ConnectionHelper.h"
+#if !TARGET_OS_TV
+#import "Moonlight-Swift.h"
+#endif
 
 #if !TARGET_OS_TV
 #import "SettingsViewController.h"
@@ -562,6 +565,110 @@ static NSMutableSet* hostList;
     [[self activeViewController] presentViewController:longClickAlert animated:YES completion:nil];
 }
 
+#if !TARGET_OS_TV
+#pragma mark - Sill for Mac hosts (Limelight/Sill/SillHub.swift)
+
+- (void) presentSillAlert:(NSString*)title message:(NSString*)message {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void) sillMacClicked:(SillMac*)mac view:(UIView*)view {
+    if (!mac.online) {
+        [self presentSillAlert:mac.name message:@"This Mac isn't on the network right now. Sill for Mac must be running, and the Mac on the same network as this phone."];
+        return;
+    }
+    if (mac.paired || [mac.door isEqualToString:@"open"] || [mac.door isEqualToString:@"plain"]) {
+        [self sillCheckSession:mac.name];
+        return;
+    }
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Pair with %@?", mac.name]
+                                                                    message:@"The Mac will show a 12-digit code for you to type here."
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Pair" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        [self sillAskToPair:mac.name];
+    }]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void) sillAskToPair:(NSString*)name {
+    [self showLoadingFrame:^{
+        [[SillHub shared] askToPair:name completion:^(NSString* reason, NSString* message) {
+            [self hideLoadingFrame:^{
+                if ([reason isEqualToString:@"paired"]) {
+                    [self presentSillAlert:name message:message];
+                } else if ([reason isEqualToString:@"shown"] || [reason isEqualToString:@"openOnMac"]) {
+                    [self sillPromptForCode:name message:message];
+                } else {
+                    [self presentSillAlert:@"Couldn't pair" message:message];
+                }
+            }];
+        }];
+    }];
+}
+
+- (void) sillPromptForCode:(NSString*)name message:(NSString*)message {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Pair with %@", name]
+                                                                    message:[message stringByAppendingString:@"\n\nType the 12-digit code the Mac shows."]
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"0000 0000 0000";
+        field.keyboardType = UIKeyboardTypeNumberPad;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Pair" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        NSString* code = alert.textFields.firstObject.text ?: @"";
+        [self showLoadingFrame:^{
+            [[SillHub shared] submitCode:code mac:name completion:^(BOOL ok, NSString* text) {
+                [self hideLoadingFrame:^{
+                    if (ok) {
+                        [self sillCheckSession:name];
+                    } else {
+                        [self sillPromptForCode:name message:text];
+                    }
+                }];
+            }];
+        }];
+    }]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void) sillCheckSession:(NSString*)name {
+    [self showLoadingFrame:^{
+        [[SillHub shared] checkSession:name completion:^(BOOL ok, NSString* text) {
+            [self hideLoadingFrame:^{
+                [self presentSillAlert:(ok ? name : @"Couldn't connect")
+                               message:(ok ? [text stringByAppendingString:@"\n\nStreaming from Sill Macs comes in the next build."] : text)];
+            }];
+        }];
+    }];
+}
+
+- (void) sillMacLongClicked:(SillMac*)mac view:(UIView*)view {
+    NSString* state = !mac.online ? @"Offline" : (mac.paired ? @"Online - Paired" : @"Online - Not Paired");
+    UIAlertController* sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"%@ (Sill)", mac.name] message:state preferredStyle:UIAlertControllerStyleActionSheet];
+    if (mac.online) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Check Connection" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            [self sillCheckSession:mac.name];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Pair Again" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            [self sillAskToPair:mac.name];
+        }]];
+    }
+    if (mac.paired) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Forget This Mac" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+            [[SillHub shared] forget:mac.name];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(view.bounds.size.width / 2.0, view.bounds.size.height / 2.0, 1.0, 1.0);
+    [[self activeViewController] presentViewController:sheet animated:YES completion:nil];
+}
+#endif
+
 - (void) addHostClicked {
     Log(LOG_D, @"Clicked add host");
     UIAlertController* alertController = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:@"If Moonlight doesn't find your local gaming PC automatically,\nenter the IP address of your PC" preferredStyle:UIAlertControllerStyleAlert];
@@ -1057,6 +1164,13 @@ static NSMutableSet* hostList;
     
     [self retrieveSavedHosts];
     _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];
+#if !TARGET_OS_TV
+    __weak MainFrameViewController* weakSelf = self;
+    [SillHub shared].onChange = ^{
+        [weakSelf updateHosts];
+    };
+    [[SillHub shared] start];
+#endif
         
     if ([hostList count] == 1) {
         [self hostClicked:[hostList anyObject] view:nil];
@@ -1305,6 +1419,15 @@ static NSMutableSet* hostList;
         }
     }
     
+#if !TARGET_OS_TV
+    for (SillMac* mac in [SillHub shared].macs) {
+        compView = [[UIComputerView alloc] initWithSillMac:mac andCallback:self];
+        compView.center = CGPointMake([self getCompViewX:compView addComp:addComp prevEdge:prevEdge], hostScrollView.frame.size.height / 2);
+        prevEdge = compView.frame.origin.x + compView.frame.size.width;
+        [hostScrollView addSubview:compView];
+    }
+#endif
+
     // Create or delete host shortcuts as needed
     [self updateHostShortcuts];
     

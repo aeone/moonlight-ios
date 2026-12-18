@@ -55,9 +55,10 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_nvstream._tcp</string>
+		<string>_sill._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Moonlight uses the local network to connect to your gaming PC for streaming.</string>
+	<string>Moonlight uses the local network to connect to your gaming PC or Mac for streaming.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

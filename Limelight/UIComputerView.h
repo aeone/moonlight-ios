@@ -9,11 +9,18 @@
 #import <UIKit/UIKit.h>
 #import "TemporaryHost.h"
 
+@class SillMac;
+
 @protocol HostCallback <NSObject>
 
 - (void) hostClicked:(TemporaryHost*)host view:(UIView*)view;
 - (void) hostLongClicked:(TemporaryHost*)host view:(UIView*)view;
 - (void) addHostClicked;
+#if !TARGET_OS_TV
+// A Sill for Mac host (Limelight/Sill/SillHub.swift).
+- (void) sillMacClicked:(SillMac*)mac view:(UIView*)view;
+- (void) sillMacLongClicked:(SillMac*)mac view:(UIView*)view;
+#endif
 
 @end
 
@@ -25,5 +32,8 @@
 
 - (id) initWithComputer:(TemporaryHost*)host andCallback:(id<HostCallback>)callback;
 - (id) initForAddWithCallback:(id<HostCallback>)callback;
+#if !TARGET_OS_TV
+- (id) initWithSillMac:(SillMac*)mac andCallback:(id<HostCallback>)callback;
+#endif
 
 @end

@@ -7,9 +7,15 @@
 //
 
 #import "UIComputerView.h"
+#if !TARGET_OS_TV
+#import "Moonlight-Swift.h"
+#endif
 
 @implementation UIComputerView {
     TemporaryHost* _host;
+#if !TARGET_OS_TV
+    SillMac* _sillMac;
+#endif
     UIImageView* _hostIcon;
     UILabel* _hostLabel;
     UIImageView* _hostOverlay;
@@ -140,6 +146,35 @@ static const int LABEL_DY = 20;
     return self;
 }
 
+#if !TARGET_OS_TV
+- (id) initWithSillMac:(SillMac*)mac andCallback:(id<HostCallback>)callback {
+    self = [self init];
+    _sillMac = mac;
+    _callback = callback;
+
+    UIContextMenuInteraction* rightClickInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
+    [self addInteraction:rightClickInteraction];
+    [self addTarget:self action:@selector(sillClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
+
+    [_hostLabel setText:[NSString stringWithFormat:@"%@ (Sill)", mac.name]];
+    [_hostLabel sizeToFit];
+    if (!mac.online) {
+        [_hostOverlay setImage:[UIImage imageNamed:@"ErrorOverlayIcon"]];
+    } else if (!mac.paired && ![mac.door isEqualToString:@"open"] && ![mac.door isEqualToString:@"plain"]) {
+        [_hostOverlay setImage:[UIImage imageNamed:@"LockedOverlayIcon"]];
+    }
+    // Tinted so a Sill Mac reads apart from a Moonlight host.
+    _hostIcon.image = [_hostIcon.image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    _hostIcon.tintColor = [UIColor colorWithRed:0.55 green:0.75 blue:1.0 alpha:1.0];
+    [self updateBounds];
+    return self;
+}
+
+- (void) sillClicked {
+    [_callback sillMacClicked:_sillMac view:self];
+}
+#endif
+
 - (void)didMoveToSuperview {
     // Start our update loop when we are added to our cell
     if (self.superview != nil && _host != nil) {
@@ -223,6 +258,10 @@ static const int LABEL_DY = 20;
     // effect of removing the touch highlight on this view.
     [self cancelTrackingWithEvent:nil];
     
+    if (_sillMac != nil) {
+        [_callback sillMacLongClicked:_sillMac view:self];
+        return nil;
+    }
     [_callback hostLongClicked:_host view:self];
     return nil;
 }

@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		511100000000000000000004 /* SillHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000001 /* SillHub.swift */; };
+		511100000000000000000005 /* SillMessageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000002 /* SillMessageReader.swift */; };
+		511100000000000000000008 /* StreamProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 511100000000000000000007 /* StreamProtocol */; };
 		A1C200030000000000000000 /* LaptopKeyboardView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200020000000000000000 /* LaptopKeyboardView.m */; };
 		A1C200060000000000000000 /* TrackpadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200050000000000000000 /* TrackpadView.m */; };
 		A1C200090000000000000000 /* GamepadView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C200080000000000000000 /* GamepadView.m */; };
@@ -178,6 +181,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		511100000000000000000001 /* SillHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillHub.swift; sourceTree = "<group>"; };
+		511100000000000000000002 /* SillMessageReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillMessageReader.swift; sourceTree = "<group>"; };
 		A1C200010000000000000000 /* LaptopKeyboardView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LaptopKeyboardView.h; sourceTree = "<group>"; };
 		A1C200020000000000000000 /* LaptopKeyboardView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LaptopKeyboardView.m; sourceTree = "<group>"; };
 		A1C200040000000000000000 /* TrackpadView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TrackpadView.h; sourceTree = "<group>"; };
@@ -370,6 +375,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				511100000000000000000008 /* StreamProtocol in Frameworks */,
 				9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */,
 				98CFB82F1CAD481B0048EF74 /* libmoonlight-common.a in Frameworks */,
 				FB8946ED19F6AFE800339C8A /* libopus.a in Frameworks */,
@@ -390,6 +396,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		511100000000000000000003 /* Sill */ = {
+			isa = PBXGroup;
+			children = (
+				511100000000000000000001 /* SillHub.swift */,
+				511100000000000000000002 /* SillMessageReader.swift */,
+			);
+			path = Sill;
+			sourceTree = "<group>";
+		};
 		9896219423D15C2900211983 /* X1Kit */ = {
 			isa = PBXGroup;
 			children = (
@@ -477,6 +492,7 @@
 				FB89461519F646E200339C8A /* Stream */,
 				FB89461E19F646E200339C8A /* Utility */,
 				FB89462319F646E200339C8A /* ViewControllers */,
+				511100000000000000000003 /* Sill */,
 				FBD3495F1A004453002D2A60 /* Database */,
 				FB290CFA19B2C406004C83CF /* Supporting Files */,
 				FB290D0219B2C406004C83CF /* AppDelegate.h */,
@@ -766,6 +782,7 @@
 			name = Moonlight;
 			packageProductDependencies = (
 				F74BEF9B2C1A705600224667 /* OpenSSL */,
+				511100000000000000000007 /* StreamProtocol */,
 			);
 			productName = Limelight;
 			productReference = FB290CEE19B2C406004C83CF /* Moonlight.app */;
@@ -807,6 +824,7 @@
 			);
 			mainGroup = FB290CE519B2C406004C83CF;
 			packageReferences = (
+				511100000000000000000006 /* XCLocalSwiftPackageReference "ThirdParty/SillStreamProtocol" */,
 				F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */,
 			);
 			productRefGroup = FB290CEF19B2C406004C83CF /* Products */;
@@ -926,6 +944,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				511100000000000000000004 /* SillHub.swift in Sources */,
+				511100000000000000000005 /* SillMessageReader.swift in Sources */,
 				FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */,
 				9819CC22254F180F008A7C8E /* AbsoluteTouchHandler.m in Sources */,
 				9819CC14254F107A008A7C8E /* RelativeTouchHandler.m in Sources */,
@@ -1267,7 +1287,7 @@
 				);
 				INFOPLIST_FILE = "Limelight/Limelight-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
-				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1317,7 +1337,7 @@
 				);
 				INFOPLIST_FILE = "Limelight/Limelight-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
-				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1381,6 +1401,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		511100000000000000000006 /* XCLocalSwiftPackageReference "ThirdParty/SillStreamProtocol" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ThirdParty/SillStreamProtocol;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -1393,6 +1420,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		511100000000000000000007 /* StreamProtocol */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 511100000000000000000006 /* XCLocalSwiftPackageReference "ThirdParty/SillStreamProtocol" */;
+			productName = StreamProtocol;
+		};
 		F74BEF9B2C1A705600224667 /* OpenSSL */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */;
