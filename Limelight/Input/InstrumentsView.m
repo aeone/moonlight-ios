@@ -11,7 +11,6 @@
     WKWebView *_web;
     UITextField *_field;
     UIButton *_go;
-    UIButton *_gear;
     UILabel *_hint;
     NSString *_key;
     UILabel *_status;
@@ -75,15 +74,6 @@
     [_go addTarget:self action:@selector(openTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_go];
 
-    _gear = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_gear setTitle:@"⚙︎" forState:UIControlStateNormal];
-    _gear.titleLabel.font = [UIFont systemFontOfSize:18];
-    _gear.backgroundColor = [UIColor colorWithWhite:0 alpha:0.5];
-    _gear.tintColor = [UIColor whiteColor];
-    _gear.layer.cornerRadius = 14;
-    [_gear addTarget:self action:@selector(gearTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self addSubview:_gear];
-
     NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:_key];
     if (saved.length && [NSURL URLWithString:saved].host.length) {
         _field.text = saved;
@@ -110,7 +100,6 @@
     _field.hidden = _go.hidden = _hint.hidden = !on;
     _web.hidden = on;
     _diag.hidden = on;
-    _gear.hidden = on;
     // The keyboard comes up only when the address box is tapped, so the explanation stays readable
     if (!on) [_field resignFirstResponder];
 }
@@ -171,14 +160,12 @@
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)f { [self openTapped]; return NO; }
-- (void)gearTapped { [self showSetup:YES]; }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height, pad = 12;
     _web.frame = self.bounds;
-    _gear.frame = CGRectMake(w - 28 - 8, 8, 28, 28);
-    _diag.frame = CGRectMake(8, 4, w - 56, 44);
+    _diag.frame = CGRectMake(8, 4, w - 16, 44);
     CGFloat hintH = ceil([_hint sizeThatFits:CGSizeMake(w - 2 * pad, CGFLOAT_MAX)].height);
     _hint.frame = CGRectMake(pad, pad, w - 2 * pad, MIN(hintH, MAX(40, h - 34 - 2 * pad - 8)));
     CGFloat y = CGRectGetMaxY(_hint.frame) + 8;
@@ -187,4 +174,118 @@
     _field.frame = CGRectMake(pad, y, w - 2 * pad - 62, 34);
 }
 
+@end
+
+
+// ---------------------------------------------------------------------------------------------
+// The one settings pane for the whole bottom half (its own tab): where the pages come from, and resets.
+@implementation InstrumentsSettingsView {
+    UIScrollView *_scroll;
+    NSMutableArray<UIView *> *_rows;
+}
+
+static NSArray<NSDictionary *> *SettingsPages(void) {
+    return @[ @{@"title": @"Instruments page (Star Citizen)", @"key": @"InstrumentsURL", @"port": @8743},
+              @{@"title": @"WoW companion page", @"key": @"WowCompanionURL", @"port": @8744} ];
+}
+
+- (instancetype)initWithHost:(NSString *)host {
+    self = [super initWithFrame:CGRectZero];
+    self.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
+    _host = [host copy];
+    _scroll = [[UIScrollView alloc] init];
+    [self addSubview:_scroll];
+    [self rebuild];
+    return self;
+}
+
+- (UIViewController *)owner {
+    for (UIResponder *r = self; r; r = r.nextResponder) if ([r isKindOfClass:UIViewController.class]) return (UIViewController *)r;
+    return nil;
+}
+
+- (UILabel *)label:(NSString *)t size:(CGFloat)s color:(UIColor *)c bold:(BOOL)bold {
+    UILabel *l = [UILabel new];
+    l.text = t; l.textColor = c; l.numberOfLines = 0;
+    l.font = [UIFont systemFontOfSize:s weight:bold ? UIFontWeightSemibold : UIFontWeightRegular];
+    return l;
+}
+
+- (UIButton *)button:(NSString *)t action:(SEL)sel tag:(NSInteger)tag {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [b setTitle:t forState:UIControlStateNormal];
+    b.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    b.layer.cornerRadius = 8; b.tag = tag;
+    b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+- (void)rebuild {
+    for (UIView *v in _rows) [v removeFromSuperview];
+    _rows = [NSMutableArray array];
+    UIColor *dim = [UIColor colorWithWhite:0.6 alpha:1], *fg = [UIColor colorWithWhite:0.92 alpha:1];
+    [_rows addObject:[self label:@"Settings" size:20 color:fg bold:YES]];
+    NSInteger i = 0;
+    for (NSDictionary *p in SettingsPages()) {
+        NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:p[@"key"]];
+        NSString *def = _host.length ? [NSString stringWithFormat:@"http://%@:%@/", _host, p[@"port"]] : @"(no stream host)";
+        [_rows addObject:[self label:p[@"title"] size:15 color:fg bold:YES]];
+        [_rows addObject:[self label:saved.length ? saved : [def stringByAppendingString:@"  (default: the stream host)"] size:13 color:dim bold:NO]];
+        [_rows addObject:[self button:@"Change address" action:@selector(change:) tag:i]];
+        if (saved.length) [_rows addObject:[self button:@"Use the default" action:@selector(useDefault:) tag:i]];
+        i++;
+    }
+    [_rows addObject:[self label:@"Deck" size:15 color:fg bold:YES]];
+    BOOL edited = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"DeckOverrides"].count > 0;
+    [_rows addObject:[self label:edited ? @"Some buttons have been renamed or rebound (pencil on the Deck tab)." : @"Buttons are at their defaults." size:13 color:dim bold:NO]];
+    if (edited) [_rows addObject:[self button:@"Reset all deck buttons" action:@selector(resetDeck) tag:0]];
+    [_rows addObject:[self label:@"Changes to an address apply the next time that tab is opened." size:12 color:dim bold:NO]];
+    for (UIView *v in _rows) [_scroll addSubview:v];
+    [self setNeedsLayout];
+}
+
+- (void)change:(UIButton *)b {
+    NSDictionary *p = SettingsPages()[b.tag];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:p[@"title"] message:@"Address of the page, e.g. http://100.117.150.48:8744/" preferredStyle:UIAlertControllerStyleAlert];
+    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:p[@"key"]];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.text = saved.length ? saved : (self->_host.length ? [NSString stringWithFormat:@"http://%@:%@/", self->_host, p[@"port"]] : @"");
+        f.keyboardType = UIKeyboardTypeURL; f.autocapitalizationType = UITextAutocapitalizationTypeNone; f.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *t = [a.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (t.length == 0) return;
+        if (![t hasPrefix:@"http://"] && ![t hasPrefix:@"https://"]) t = [@"http://" stringByAppendingString:t];
+        if ([NSURL URLWithString:t].host.length == 0) return;
+        [[NSUserDefaults standardUserDefaults] setObject:t forKey:p[@"key"]];
+        [self rebuild];
+    }]];
+    [[self owner] presentViewController:a animated:YES completion:nil];
+}
+
+- (void)useDefault:(UIButton *)b {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:SettingsPages()[b.tag][@"key"]];
+    [self rebuild];
+}
+
+- (void)resetDeck {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"DeckOverrides"];
+    [self rebuild];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _scroll.frame = self.bounds;
+    CGFloat pad = 16, w = MIN(self.bounds.size.width - 2 * pad, 520), y = pad;
+    for (UIView *v in _rows) {
+        CGFloat h = [v isKindOfClass:UIButton.class] ? 38 : ceil([v sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)].height);
+        CGFloat bw = [v isKindOfClass:UIButton.class] ? MIN(w, 260) : w;
+        v.frame = CGRectMake(pad, y, bw, h);
+        y += h + ([v isKindOfClass:UIButton.class] ? 8 : 4);
+        if ([v isKindOfClass:UILabel.class] && ((UILabel *)v).font.pointSize >= 15) y += 2;
+    }
+    _scroll.contentSize = CGSizeMake(self.bounds.size.width, y + pad);
+}
 @end

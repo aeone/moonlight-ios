@@ -13,4 +13,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *fallbackURL;
 @end
 
+// The one settings pane for the whole bottom half: page addresses and resets
+@interface InstrumentsSettingsView : UIView {
+    NSString *_host;
+}
+- (instancetype)initWithHost:(nullable NSString *)host;
+@end
+
 NS_ASSUME_NONNULL_END

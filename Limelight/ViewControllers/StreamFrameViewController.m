@@ -78,6 +78,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     LaptopKeyboardView *_laptopKeyboard;
     TrackpadView *_trackpad;
     GamepadView *_gamepad;
+    InstrumentsSettingsView *_prefsPane;
     DeckView *_deck;
     InstrumentsView *_instruments;
     ZoomView *_zoomView;
@@ -391,8 +392,8 @@ static int gLastRot;
         [self place:_gamepad rect:CGRectMake(px, top, w, bottomH)];   // above the page; only its buttons take touches
         return;
     }
-    if (_gamepad != nil || _deck != nil || _instruments != nil || _zoomView != nil) {
-        UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : _zoomView != nil ? (UIView *)_zoomView : (UIView *)_instruments;
+    if (_gamepad != nil || _deck != nil || _instruments != nil || _zoomView != nil || _prefsPane != nil) {
+        UIView *alt = _prefsPane != nil ? (UIView *)_prefsPane : _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : _zoomView != nil ? (UIView *)_zoomView : (UIView *)_instruments;
         [self place:alt rect:CGRectMake(px, top, w, bottomH)];
         return;
     }
@@ -446,7 +447,7 @@ static int gLastRot;
 // The row of buttons at the top of the bottom half: one per thing it can show.
 - (void)updateModeButtonInBounds:(CGRect)full {
     if (_modeControl == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom", @"wowpad"];
+        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom", @"wowpad", @"cog"];
         NSMutableArray *items = [NSMutableArray array];
         for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
         _modeControl = [[UISegmentedControl alloc] initWithItems:items];
@@ -480,6 +481,9 @@ static int gLastRot;
         _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
         _gamepad.sideWidth = 1;
         [self.view addSubview:_gamepad];
+    } else if (_bottomMode == 7) {
+        _prefsPane = [[InstrumentsSettingsView alloc] initWithHost:[self.streamConfig.host componentsSeparatedByString:@":"].firstObject];
+        [self.view addSubview:_prefsPane];
     } else if (_bottomMode == 5) {
         _zoomView = [[ZoomView alloc] initWithStreamView:_streamView];
         [self.view addSubview:_zoomView];
@@ -517,6 +521,8 @@ static int gLastRot;
     [_zoomView stop];
     [_zoomView removeFromSuperview];
     _zoomView = nil;
+    [_prefsPane removeFromSuperview];
+    _prefsPane = nil;
 }
 
 - (void)setBottomMode:(NSInteger)mode {

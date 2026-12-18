@@ -136,8 +136,9 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
             NSString *key = c.kind == GPLeftTrigger ? @"LT" : c.kind == GPRightTrigger ? @"RT" : c.label;
             NSArray<NSNumber *> *q = L[key]; CGFloat ox = oxL;
             if (q == nil) { q = R[key]; ox = oxR; }
-            p = CGPointMake(ox + q[0].doubleValue * s, oyy + q[1].doubleValue * s);
+            // the table holds top-left x, y and a size; the view is placed by its centre
             size = CGSizeMake(q[2].doubleValue * s, q[3].doubleValue * s);
+            p = CGPointMake(ox + q[0].doubleValue * s + size.width / 2, oyy + q[1].doubleValue * s + size.height / 2);
             c.radius = MIN(size.width, size.height) / 2;
             c.hitRadius = c.wide ? MAX(size.width, size.height) * 0.55 : c.radius * 1.25;
         }
