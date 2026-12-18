@@ -25,6 +25,11 @@ public final class SillCatalog {
     public internal(set) var menuVersion: Int?
     public internal(set) var menuNote: String?
     public internal(set) var menuStale = false
+    /// Which trackpad gestures the host takes (WindowList.gestures): 1 or more takes kind 28.
+    public internal(set) var gestures = 0
+    /// The Mac's settings as it last sent them (kind 16), nil from a host that never did.
+    public internal(set) var settings: HostSettingsState?
+    private var settingsToken = 0
 
     weak var session: SillSession?
     var menuAnswers: [Int: (MacMenu) -> Void] = [:]
@@ -50,19 +55,39 @@ public final class SillCatalog {
 
     public func launch(_ bundleID: String) { session?.sendControl(.launchApp, Wire.encode(LaunchApp(bundleID: bundleID))) }
 
-    /// One menu's items; `answer` gets the host's reply (items, or a note) on the main queue.
-    public func fetch(menu item: MacMenuItem, answer: @escaping (MacMenu) -> Void) {
-        guard let session else { return }
+    /// One menu's items; `answer` gets the host's reply (items, or a note) on the main queue, or a note
+    /// of its own after 5 s without one. `version`: the tree the item came from (the top level's by default).
+    public func fetch(menu item: MacMenuItem, version: Int? = nil, answer: @escaping (MacMenu) -> Void) {
+        guard let session else { answer(MacMenu(note: "Not connected.")); return }
         let token = session.nextMenuToken()
         menuAnswers[token] = answer
-        session.sendControl(.fetchMenu, Wire.encode(FetchMenu(version: menuVersion, id: item.id, title: item.title, token: token)))
+        session.sendControl(.fetchMenu, Wire.encode(FetchMenu(version: version ?? menuVersion, id: item.id, title: item.title, token: token)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let late = self?.menuAnswers.removeValue(forKey: token) else { return }
+            late(MacMenu(note: "The Mac didn't answer."))
+        }
     }
 
-    public func press(_ item: MacMenuItem, answer: @escaping (MacMenu) -> Void) {
+    /// Changes one or more of the Mac's settings (kind 17); the Mac answers with its settings (kind 16).
+    public func change(_ change: HostSettingsChange) {
+        var c = change
+        settingsToken += 1
+        c.token = settingsToken
+        session?.sendControl(.changeSettings, Wire.encode(c))
+    }
+
+    /// Sends a trackpad gesture by its name (TrackpadGesture); false when this Mac doesn't take them.
+    public func gesture(_ name: String, fingers: Int) -> Bool {
+        guard gestures >= TrackpadGesture.generation, TrackpadGesture.names.contains(name), let session else { return false }
+        session.sendControl(.gesture, Wire.encode(TrackpadGesture(gesture: name, fingers: fingers)), afterInput: true)
+        return true
+    }
+
+    public func press(_ item: MacMenuItem, version: Int? = nil, answer: @escaping (MacMenu) -> Void) {
         guard let session else { return }
         let token = session.nextMenuToken()
         menuAnswers[token] = answer
-        session.sendControl(.pressMenuItem, Wire.encode(PressMenuItem(version: menuVersion, id: item.id, title: item.title, token: token)),
+        session.sendControl(.pressMenuItem, Wire.encode(PressMenuItem(version: version ?? menuVersion, id: item.id, title: item.title, token: token)),
                             afterInput: true)
     }
 
@@ -75,8 +100,14 @@ public final class SillCatalog {
         displays = max(1, list.desktopDisplays ?? 1)
         display = max(1, list.desktopDisplay ?? 1)
         displayNames = list.desktopDisplayNames ?? []
+        gestures = list.gestures ?? 0
         let ids = Set(list.windows.map(\.id))
         thumbnails = thumbnails.filter { ids.contains($0.key) }
+        post()
+    }
+
+    func apply(_ state: HostSettingsState) {
+        settings = state
         post()
     }
 

@@ -1,28 +1,24 @@
 // The Sill controls tab: the Mac's windows bar (Desktop first: tapped again it steps to the next
-// display; a window long-pressed offers Close, Minimize and Full Screen), then Apps (tap to open) or
-// Menus (the streamed app's menu bar, from the Mac over Accessibility). Follows the ideas of Sill's
-// own drawer and menu button, in UIKit for Moonlight's panes.
+// display; a window long-pressed offers Close, Minimize and Full Screen), then Apps (tap to open),
+// Menus (the streamed app's menu bar, each menu a native pop-up as in Sill's own app, its items
+// fetched from the Mac as it opens) or Mac (the Mac's Virtual Display, Virtual Desktop and Direct
+// Wireless switches, and whether it takes three-finger gestures).
 
 import UIKit
 import StreamProtocol
 
-@objc(SillControlsView) public final class SillControlsView: UIView, UICollectionViewDataSource, UICollectionViewDelegate,
-                                                            UITableViewDataSource, UITableViewDelegate {
+@objc(SillControlsView) public final class SillControlsView: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
     private let catalog: SillCatalog
     private let bar = UIScrollView()
     private let barRow = UIView()          // frame-laid rows: rebuilt often, so no Auto Layout
-    private let modes = UISegmentedControl(items: ["Apps", "Menus"])
+    private let modes = UISegmentedControl(items: ["Apps", "Menus", "Mac"])
     private let apps: UICollectionView
     private let menuBar = UIScrollView()
     private let menuRow = UIView()
-    private let backButton = UIButton(type: .system)
-    private let menuTitle = UILabel()
-    private let items = UITableView(frame: .zero, style: .plain)
     private let note = UILabel()
+    private let macPage = UIScrollView()
+    private var macRows: [SettingRow] = []
 
-    /// The open menu and the submenus above it: each with the items the Mac gave.
-    private var stack: [(item: MacMenuItem, items: [MacMenuItem])] = []
-    private var shownVersion: Int?
     private var lastBarKey = ""
     private var lastMenuKey: String?
     private var reloadPending = false
@@ -59,19 +55,23 @@ import StreamProtocol
         menuBar.addSubview(menuRow)
         addSubview(menuBar)
 
-        backButton.setImage(UIImage(systemName: "chevron.left"), for: .normal)
-        backButton.addTarget(self, action: #selector(back), for: .touchUpInside)
-        addSubview(backButton)
-        menuTitle.font = .systemFont(ofSize: 15, weight: .semibold)
-        menuTitle.textColor = .white
-        addSubview(menuTitle)
-
-        items.backgroundColor = .clear
-        items.dataSource = self
-        items.delegate = self
-        items.rowHeight = 40
-        items.separatorStyle = .none
-        addSubview(items)
+        macRows = [
+            SettingRow(title: "Virtual Display", detail: "Streamed windows move to a display of Sill's own, sized for this phone.") { [weak self] on in
+                self?.catalog.change(HostSettingsChange(virtualDisplay: on))
+            },
+            SettingRow(title: VirtualDesktopWords.name, detail: "A whole desktop of its own for this phone, after the Mac's screens: tap Desktop to reach it.") { [weak self] on in
+                self?.catalog.change(HostSettingsChange(virtualDesktop: on))
+            },
+            SettingRow(title: "Direct Wireless", detail: "The Mac can be reached over peer-to-peer Wi-Fi, with no network in common.") { [weak self] on in
+                self?.catalog.change(HostSettingsChange(directWireless: on))
+            },
+            SettingRow(title: "Find Macs nearby", detail: "This phone looks for Macs over Direct Wireless when a paired one isn't on the network.") { on in
+                SillHub.nearbyAllowed = on
+            },
+        ]
+        macRows.forEach { macPage.addSubview($0) }
+        macPage.alwaysBounceVertical = true
+        addSubview(macPage)
 
         note.font = .systemFont(ofSize: 14)
         note.textColor = UIColor(white: 0.7, alpha: 1)
@@ -81,7 +81,6 @@ import StreamProtocol
 
         NotificationCenter.default.addObserver(self, selector: #selector(catalogChanged), name: SillCatalog.changed, object: catalog)
         reload()
-        showMode()
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
@@ -95,18 +94,22 @@ import StreamProtocol
         let barW = Self.row(barRow.subviews, spacing: 6, height: 62) { _ in 104 }
         barRow.frame = CGRect(x: 8, y: 2, width: barW, height: 62)
         bar.contentSize = CGSize(width: barW + 16, height: 66)
-        modes.frame = CGRect(x: 8, y: 76, width: min(w - 16, 260), height: 30)
+        modes.frame = CGRect(x: 8, y: 76, width: min(w - 16, 320), height: 30)
         let top: CGFloat = 112
         apps.frame = CGRect(x: 0, y: top, width: w, height: h - top)
-        menuBar.frame = CGRect(x: 0, y: top, width: w, height: 36)
-        let menuW = Self.row(menuRow.subviews, spacing: 4, height: 32) { ceil($0.sizeThatFits(CGSize(width: 400, height: 32)).width) }
-        menuRow.frame = CGRect(x: 8, y: 2, width: menuW, height: 32)
-        menuBar.contentSize = CGSize(width: menuW + 16, height: 36)
-        let listTop = top + 40
-        backButton.frame = CGRect(x: 4, y: listTop, width: 36, height: 30)
-        menuTitle.frame = CGRect(x: 44, y: listTop, width: w - 52, height: 30)
-        items.frame = CGRect(x: 0, y: listTop + 32, width: w, height: h - listTop - 32)
-        note.frame = CGRect(x: 16, y: listTop + 4, width: w - 32, height: 80)
+        menuBar.frame = CGRect(x: 0, y: top, width: w, height: 44)
+        let menuW = Self.row(menuRow.subviews, spacing: 6, height: 38) { ceil($0.sizeThatFits(CGSize(width: 400, height: 38)).width) + 8 }
+        menuRow.frame = CGRect(x: 8, y: 3, width: menuW, height: 38)
+        menuBar.contentSize = CGSize(width: menuW + 16, height: 44)
+        note.frame = CGRect(x: 16, y: top + (menuBar.isHidden ? 8 : 52), width: w - 32, height: 80)
+        macPage.frame = CGRect(x: 0, y: top, width: w, height: h - top)
+        var y: CGFloat = 4
+        for r in macRows where !r.isHidden {
+            let rh = r.height(for: w - 16)
+            r.frame = CGRect(x: 8, y: y, width: w - 16, height: rh)
+            y += rh + 8
+        }
+        macPage.contentSize = CGSize(width: w, height: y)
     }
 
     /// Lays views left to right; returns the row's width.
@@ -136,12 +139,8 @@ import StreamProtocol
     private func reload() {
         reloadBar()
         apps.reloadData()
-        if catalog.menuVersion != shownVersion {
-            shownVersion = catalog.menuVersion
-            stack = []
-            items.reloadData()
-        }
         reloadMenuBar()
+        reloadMacPage()
         showMode()
     }
 
@@ -163,7 +162,13 @@ import StreamProtocol
         desk.picture.image = UIImage(systemName: "desktopcomputer")
         desk.picture.contentMode = .scaleAspectFit
         desk.picture.tintColor = .white
-        desk.label.text = catalog.displays >= 2 ? "Desktop \(catalog.display)/\(catalog.displays)" : "Desktop"
+        let names = catalog.displayNames
+        if catalog.displays >= 2 {
+            let i = catalog.display - 1
+            desk.label.text = i >= 0 && i < names.count && !names[i].isEmpty ? names[i] : "Desktop \(catalog.display)/\(catalog.displays)"
+        } else {
+            desk.label.text = "Desktop"
+        }
         desk.selectedLook = desktopActive
         desk.addTarget(self, action: #selector(desktopTapped), for: .touchUpInside)
         barRow.addSubview(desk)
@@ -196,30 +201,28 @@ import StreamProtocol
     }
 
     private func showMode() {
-        let menus = modes.selectedSegmentIndex == 1
-        apps.isHidden = menus
-        menuBar.isHidden = !menus
-        let open = menus && !stack.isEmpty
-        items.isHidden = !open
-        backButton.isHidden = !(open && stack.count > 1)
-        menuTitle.isHidden = !open
-        menuTitle.frame.origin.x = backButton.isHidden ? 12 : 44
-        if !menus {
+        let mode = modes.selectedSegmentIndex
+        apps.isHidden = mode != 0
+        menuBar.isHidden = mode != 1
+        macPage.isHidden = mode != 2
+        switch mode {
+        case 0:
             note.isHidden = !catalog.apps.isEmpty
             note.text = "No apps from \(catalog.macName.isEmpty ? "the Mac" : catalog.macName) yet."
-        } else if open {
-            note.isHidden = true
-        } else {
+        case 1:
             note.isHidden = false
             if let n = catalog.menuNote, !n.isEmpty {
                 note.text = n
             } else if catalog.menus.isEmpty {
-                note.text = catalog.menuVersion == nil ? "This Mac hasn't sent its menus. Sill 0.6 or later sends them." : "No menus for what's streaming."
+                note.text = catalog.menuVersion == nil ? "This Mac hasn't sent its menus. Sill 0.5 or later sends them." : "No menus for what's streaming."
             } else {
                 note.text = "\(catalog.menuApp ?? "The app")'s menus. Tap one to open it."
             }
+        default:
+            note.isHidden = catalog.settings != nil
+            note.text = "This Mac hasn't sent its settings."
         }
-        menuTitle.text = stack.map { $0.item.title ?? "" }.joined(separator: " › ")
+        setNeedsLayout()
     }
 
     // MARK: Apps
@@ -239,55 +242,68 @@ import StreamProtocol
         catalog.launch(catalog.apps[ip.item].bundleID)
     }
 
-    // MARK: Menus
+    // MARK: Menus: each top-level menu a button whose native pop-up fetches its items as it opens
 
     private func reloadMenuBar() {
-        let openID = stack.first?.item.id
-        let key = "\(catalog.menuStale)|\(String(describing: openID))|" + catalog.menus.map { "\($0.id)\($0.title ?? "")\($0.enabled ?? true)" }.joined(separator: ",")
+        let key = "\(catalog.menuVersion ?? -1)|\(catalog.menuStale)|" + catalog.menus.map { "\($0.id ?? "")\($0.title ?? "")\($0.enabled ?? true)" }.joined(separator: ",")
         if key == lastMenuKey { return }
         lastMenuKey = key
         menuRow.subviews.forEach { $0.removeFromSuperview() }
-        for (i, m) in catalog.menus.enumerated() {
+        for m in catalog.menus where m.separator != true {
             var cfg = UIButton.Configuration.gray()
             cfg.title = m.title
-            cfg.buttonSize = .small
             cfg.cornerStyle = .medium
+            cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
             let b = UIButton(configuration: cfg)
-            b.tag = i
             b.isEnabled = (m.enabled ?? true) && !catalog.menuStale
-            if let open = stack.first, open.item.id == m.id { b.configuration?.baseBackgroundColor = UIColor(white: 0.45, alpha: 1) }
-            b.addTarget(self, action: #selector(topMenuTapped(_:)), for: .touchUpInside)
+            b.menu = UIMenu(title: m.title ?? "", children: [deferred(m, version: catalog.menuVersion)])
+            b.showsMenuAsPrimaryAction = true
             menuRow.addSubview(b)
         }
         setNeedsLayout()
     }
 
-    @objc private func topMenuTapped(_ b: UIButton) {
-        guard b.tag < catalog.menus.count else { return }
-        open(catalog.menus[b.tag], replacing: true)
-    }
-
-    private func open(_ item: MacMenuItem, replacing: Bool) {
-        catalog.fetch(menu: item) { [weak self] reply in
-            guard let self else { return }
-            guard let got = reply.items else {
-                self.flash(reply.note ?? "That menu couldn't be read.")
-                return
+    private func deferred(_ item: MacMenuItem, version: Int?) -> UIDeferredMenuElement {
+        UIDeferredMenuElement.uncached { [weak self] completion in
+            guard let self else { completion([Self.noteAction("Not connected.")]); return }
+            self.catalog.fetch(menu: item, version: version) { [weak self] reply in
+                guard let self else { completion([Self.noteAction("Not connected.")]); return }
+                completion(self.elements(reply))
             }
-            if replacing { self.stack = [] }
-            self.stack.append((item, got))
-            self.items.reloadData()
-            self.reloadMenuBar()
-            self.showMode()
         }
     }
 
-    @objc private func back() {
-        guard stack.count > 1 else { return }
-        stack.removeLast()
-        items.reloadData()
-        showMode()
+    /// A menu's items as the Mac gave them, its separators as sections.
+    private func elements(_ reply: MacMenu) -> [UIMenuElement] {
+        guard let items = reply.items, !items.isEmpty else {
+            return [Self.noteAction(reply.note ?? (reply.items == nil ? "That menu couldn't be read." : "Empty."))]
+        }
+        var sections: [[UIMenuElement]] = [[]]
+        for it in items {
+            if it.separator == true { if !(sections.last?.isEmpty ?? true) { sections.append([]) }; continue }
+            sections[sections.count - 1].append(element(it, version: reply.version))
+        }
+        if let note = reply.note, !note.isEmpty { sections.append([Self.noteAction(note)]) }
+        return sections.filter { !$0.isEmpty }.map { UIMenu(title: "", options: .displayInline, children: $0) }
     }
+
+    private func element(_ it: MacMenuItem, version: Int?) -> UIMenuElement {
+        let title = it.title ?? ""
+        let enabled = (it.enabled ?? true) && !catalog.menuStale
+        if it.submenu == true {
+            guard enabled else { return UIAction(title: title, attributes: .disabled) { _ in } }
+            return UIMenu(title: title, children: [deferred(it, version: version)])
+        }
+        let state: UIMenuElement.State = it.mark == "✓" ? .on : it.mark == "-" ? .mixed : .off
+        let mark = (it.mark != nil && it.mark != "✓" && it.mark != "-") ? "\(it.mark!) " : ""
+        return UIAction(title: mark + title, subtitle: it.key, attributes: enabled ? [] : .disabled, state: state) { [weak self] _ in
+            self?.catalog.press(it, version: version) { [weak self] reply in
+                if reply.pressed != true { self?.flash(reply.note ?? "The Mac didn't press that item.") }
+            }
+        }
+    }
+
+    private static func noteAction(_ text: String) -> UIAction { UIAction(title: text, attributes: .disabled) { _ in } }
 
     private func flash(_ text: String) {
         note.text = text
@@ -295,61 +311,80 @@ import StreamProtocol
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.showMode() }
     }
 
-    private var openItems: [MacMenuItem] { stack.last?.items ?? [] }
+    // MARK: Mac settings
 
-    public func tableView(_ tv: UITableView, numberOfRowsInSection section: Int) -> Int { openItems.count }
+    private func reloadMacPage() {
+        let st = catalog.settings
+        let set = st?.settings
+        let paired = st?.sessionPaired != false
+        // Virtual Display
+        macRows[0].isHidden = st == nil
+        macRows[0].set(on: set?.virtualDisplay ?? false, enabled: st?.virtualDisplayAvailable ?? false, note: st?.virtualDisplayNote)
+        // Virtual Desktop: only from a Mac that has it
+        macRows[1].isHidden = set?.virtualDesktop == nil
+        let vd = st?.virtualDesktopState
+        var vdNote = vd?.note
+        if vdNote == nil, let size = vd?.size, vd?.shown == true { vdNote = "Showing at \(size)\(vd?.hz.map { ", \($0) Hz" } ?? "")." }
+        macRows[1].set(on: set?.virtualDesktop ?? false, enabled: paired && (vd?.available ?? true), note: vdNote)
+        // Direct Wireless: the Mac's switch, for a paired device at home
+        macRows[2].isHidden = set?.directWireless == nil
+        macRows[2].set(on: set?.directWireless ?? false, enabled: paired && st?.away == nil,
+                       note: paired ? nil : "Only a paired device at home can change it.")
+        macRows[3].set(on: SillHub.nearbyAllowed, enabled: true,
+                       note: catalog.gestures >= TrackpadGesture.generation
+                        ? "Three-finger gestures on the trackpad: swipe up for Mission Control, down for App Exposé, sideways for Spaces; pinch for Apps, spread for the desktop."
+                        : "This Mac's Sill doesn't take trackpad gestures.")
+        setNeedsLayout()
+    }
+}
 
-    public func tableView(_ tv: UITableView, heightForRowAt ip: IndexPath) -> CGFloat {
-        openItems[ip.row].separator == true ? 9 : 40
+/// A switch with a title, what it does and why it can't change now.
+private final class SettingRow: UIView {
+    private let title = UILabel()
+    private let detail = UILabel()
+    private let toggle = UISwitch()
+    private let changed: (Bool) -> Void
+
+    init(title t: String, detail d: String, changed: @escaping (Bool) -> Void) {
+        self.changed = changed
+        super.init(frame: .zero)
+        backgroundColor = UIColor(white: 0.16, alpha: 1)
+        layer.cornerRadius = 10
+        title.text = t
+        title.font = .systemFont(ofSize: 16, weight: .semibold)
+        title.textColor = .white
+        detail.text = d
+        detail.font = .systemFont(ofSize: 13)
+        detail.textColor = UIColor(white: 0.65, alpha: 1)
+        detail.numberOfLines = 0
+        toggle.addTarget(self, action: #selector(flipped), for: .valueChanged)
+        addSubview(title); addSubview(detail); addSubview(toggle)
+        base = d
     }
 
-    public func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
-        let cell = tv.dequeueReusableCell(withIdentifier: "item") ?? UITableViewCell(style: .value1, reuseIdentifier: "item")
-        let it = openItems[ip.row]
-        cell.backgroundColor = .clear
-        cell.contentView.subviews.filter { $0.tag == 99 }.forEach { $0.removeFromSuperview() }
-        if it.separator == true {
-            cell.textLabel?.text = nil
-            cell.detailTextLabel?.text = nil
-            cell.accessoryType = .none
-            cell.selectionStyle = .none
-            let line = UIView(frame: CGRect(x: 12, y: 4, width: tv.bounds.width - 24, height: 1))
-            line.backgroundColor = UIColor(white: 0.3, alpha: 1)
-            line.tag = 99
-            line.autoresizingMask = .flexibleWidth
-            cell.contentView.addSubview(line)
-            return cell
-        }
-        let enabled = (it.enabled ?? true) && !catalog.menuStale
-        cell.textLabel?.text = (it.mark.map { "\($0) " } ?? "   ") + (it.title ?? "")
-        cell.textLabel?.textColor = enabled ? .white : UIColor(white: 0.45, alpha: 1)
-        cell.detailTextLabel?.text = it.key
-        cell.detailTextLabel?.textColor = UIColor(white: 0.55, alpha: 1)
-        cell.accessoryType = it.submenu == true ? .disclosureIndicator : .none
-        cell.selectionStyle = enabled ? .default : .none
-        return cell
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    private var base = ""
+
+    func set(on: Bool, enabled: Bool, note: String?) {
+        if !toggle.isTracking { toggle.isOn = on }
+        toggle.isEnabled = enabled
+        detail.text = note.map { base + "\n" + $0 } ?? base
     }
 
-    public func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
-        tv.deselectRow(at: ip, animated: true)
-        let it = openItems[ip.row]
-        guard it.separator != true, (it.enabled ?? true), !catalog.menuStale else { return }
-        if it.submenu == true {
-            open(it, replacing: false)
-            return
-        }
-        catalog.press(it) { [weak self] reply in
-            guard let self else { return }
-            if reply.pressed == true {
-                // Close the menu, as the Mac does once an item is chosen
-                self.stack = []
-                self.items.reloadData()
-                self.reloadMenuBar()
-                self.showMode()
-            } else {
-                self.flash(reply.note ?? "The Mac didn't press that item.")
-            }
-        }
+    @objc private func flipped() { changed(toggle.isOn) }
+
+    func height(for w: CGFloat) -> CGFloat {
+        let dh = detail.sizeThatFits(CGSize(width: w - 90, height: 400)).height
+        return 12 + 22 + 2 + dh + 12
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width
+        title.frame = CGRect(x: 12, y: 12, width: w - 90, height: 22)
+        detail.frame = CGRect(x: 12, y: 36, width: w - 90, height: bounds.height - 48)
+        toggle.frame.origin = CGPoint(x: w - toggle.bounds.width - 12, y: 12)
     }
 }
 

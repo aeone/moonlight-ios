@@ -109,8 +109,21 @@ enum SillSavedMacs {
 
     private let queue = DispatchQueue(label: "sill.hub")
     private var browser: NWBrowser?
-    /// Main queue only: what the browser lists, by Bonjour name.
-    private var found: [String: (endpoint: NWEndpoint, door: HomeDoorTXT.Door, tag: String?)] = [:]
+    /// Looks over Direct Wireless (AWDL) too. Run only while a paired Mac isn't on the network: AWDL
+    /// makes the radio hop channels, which makes a network session stutter (as Sill's app does).
+    private var nearbyBrowser: NWBrowser?
+    typealias Row = (endpoint: NWEndpoint, door: HomeDoorTXT.Door, tag: String?, peerToPeer: Bool)
+    /// Main queue only: what each browser lists, by Bonjour name.
+    private var network: [String: Row] = [:]
+    private var nearby: [String: Row] = [:]
+    /// A Mac on the network is reached there; one seen only nearby, over Direct Wireless.
+    private var found: [String: Row] { nearby.merging(network) { _, net in net } }
+
+    /// Whether to look for paired Macs over Direct Wireless when they aren't on the network.
+    @objc public static var nearbyAllowed: Bool {
+        get { UserDefaults.standard.object(forKey: "SillNearby") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "SillNearby"); DispatchQueue.main.async { shared.considerNearby() } }
+    }
     private var saved = SillSavedMacs.load()
 
     private static func main(_ block: @escaping () -> Void) { DispatchQueue.main.async(execute: block) }
@@ -119,9 +132,36 @@ enum SillSavedMacs {
 
     @objc public func start() {
         guard browser == nil else { return }
-        let b = NWBrowser(for: .bonjourWithTXTRecord(type: "_sill._tcp", domain: "local."), using: NWParameters())
+        browser = makeBrowser(peerToPeer: false)
+        // Give the network a moment to list the Macs before looking nearby
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.considerNearby() }
+    }
+
+    /// Starts the nearby browser when a paired Mac isn't on the network, stops it when all are (or
+    /// a session is open: it then only costs the session smoothness). Main queue.
+    func considerNearby() {
+        let missing = saved.contains { mac in !network.keys.contains { savedMac(forBonjourName: $0)?.macID == mac.macID } }
+        let want = browser != nil && Self.nearbyAllowed && missing && !sessionOpen
+        if want, nearbyBrowser == nil {
+            NSLog("Sill: looking for Macs over Direct Wireless")
+            nearbyBrowser = makeBrowser(peerToPeer: true)
+        } else if !want, let b = nearbyBrowser {
+            b.cancel()
+            nearbyBrowser = nil
+            nearby = [:]
+            onChange?()
+        }
+    }
+
+    /// Set by a session while it runs.
+    var sessionOpen = false { didSet { considerNearby() } }
+
+    private func makeBrowser(peerToPeer: Bool) -> NWBrowser {
+        let params = NWParameters()
+        params.includePeerToPeer = peerToPeer
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: "_sill._tcp", domain: "local."), using: params)
         b.browseResultsChangedHandler = { [weak self] results, _ in
-            var next: [String: (endpoint: NWEndpoint, door: HomeDoorTXT.Door, tag: String?)] = [:]
+            var next: [String: Row] = [:]
             for r in results {
                 guard case .service(let name, _, _, _) = r.endpoint else { continue }
                 var door = HomeDoorTXT.Door.plain
@@ -130,21 +170,35 @@ enum SillSavedMacs {
                     door = HomeDoorTXT.door(txt)
                     if case .string(let t)? = txt.getEntry(for: "r") { tag = t }
                 }
-                next[name] = (r.endpoint, door, tag)
+                next[name] = (r.endpoint, door, tag, peerToPeer)
             }
-            SillHub.main { self?.found = next; self?.onChange?() }
+            SillHub.main {
+                guard let self else { return }
+                if peerToPeer {
+                    // The nearby browser lists network Macs too: keep only the ones it alone sees
+                    self.nearby = next
+                } else {
+                    self.network = next
+                    self.considerNearby()
+                }
+                self.onChange?()
+            }
         }
         b.stateUpdateHandler = { state in
-            if case .failed(let error) = state { NSLog("Sill: browser failed: \(error)") }
+            if case .failed(let error) = state { NSLog("Sill: \(peerToPeer ? "nearby " : "")browser failed: \(error)") }
         }
         b.start(queue: queue)
-        browser = b
+        return b
     }
 
     @objc public func stop() {
         browser?.cancel()
         browser = nil
+        considerNearby()
     }
+
+    /// Whether a Mac on the list is reached over Direct Wireless (seen only nearby).
+    @objc public func isNearby(_ name: String) -> Bool { network[name] == nil && nearby[name] != nil }
 
     /// The saved Mac a Bonjour row is: by its recognition tag when it carries one we can resolve,
     /// else by the name it was paired under.
@@ -195,7 +249,7 @@ enum SillSavedMacs {
     @objc public func askToPair(_ name: String, completion: @escaping (String, String) -> Void) {
         guard let row = found[name] else { completion("error", "\(name) isn't on the network right now."); return }
         let request = PairRequest(method: PairRequest.ask, proof: "", name: deviceName, model: deviceModel)
-        pairCall(endpoint: row.endpoint, build: { _, _ in request }) { result in
+        pairCall(endpoint: row.endpoint, peerToPeer: row.peerToPeer, build: { _, _ in request }) { result in
             switch result {
             case .failure(let error): completion("error", error.description)
             case .success(let (answer, fpMac, _)):
@@ -222,7 +276,7 @@ enum SillSavedMacs {
         guard let row = found[name] else { completion(false, "\(name) isn't on the network right now."); return }
         var key: SymmetricKeyBox?
         let deviceName = self.deviceName, deviceModel = self.deviceModel
-        pairCall(endpoint: row.endpoint, build: { fpMac, fpDevice in
+        pairCall(endpoint: row.endpoint, peerToPeer: row.peerToPeer, build: { fpMac, fpDevice in
             // 600,000 PBKDF2 rounds: this closure runs off the main queue.
             guard let k = PairingProof.codeKey(code: code, macFingerprint: fpMac) else { return nil }
             key = SymmetricKeyBox(k)
@@ -278,12 +332,13 @@ enum SillSavedMacs {
     /// One pairing connection: TLS `sill-pair/1`, any P-256 key accepted, one PairRequest out and one
     /// PairResult back. `build` gets (fp_mac, fp_device) from the live TLS session and runs on the
     /// hub's queue. The result arrives on the main queue with both fingerprints.
-    private func pairCall(endpoint: NWEndpoint, build: @escaping (Data, Data) -> PairRequest?,
+    private func pairCall(endpoint: NWEndpoint, peerToPeer: Bool = false, build: @escaping (Data, Data) -> PairRequest?,
                           completion: @escaping (Result<(PairResult, Data, Data), CallError>) -> Void) {
         let identity: RemoteIdentity
         do { identity = try SillDeviceIdentity.loadOrCreate() }
         catch { completion(.failure(CallError(description: "\(error)"))); return }
-        let params = Self.tlsParameters(identity: identity, alpn: RemoteTLS.pairingALPN, pin: nil, queue: queue, connectTimeout: RemoteTLS.dialTimeout)
+        let params = Self.tlsParameters(identity: identity, alpn: RemoteTLS.pairingALPN, pin: nil, queue: queue,
+                                        connectTimeout: RemoteTLS.dialTimeout, peerToPeer: peerToPeer)
         let connection = NWConnection(to: endpoint, using: params)
         var done = false
         var reader: MessageReader?
@@ -337,12 +392,13 @@ enum SillSavedMacs {
         if row.door == .plain {
             let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
             params = NWParameters(tls: nil, tcp: tcp)
+            params.includePeerToPeer = row.peerToPeer
         } else {
             let identity: RemoteIdentity
             do { identity = try SillDeviceIdentity.loadOrCreate() }
             catch { return .failure(CallError(description: "\(error)")) }
             params = Self.tlsParameters(identity: identity, alpn: RemoteTLS.sessionALPN, pin: pin, queue: queue,
-                                        connectTimeout: RemoteTLS.dialTimeout, onPinRefused: onPinRefused)
+                                        connectTimeout: RemoteTLS.dialTimeout, peerToPeer: row.peerToPeer, onPinRefused: onPinRefused)
         }
         params.serviceClass = .interactiveVideo
         let connection = NWConnection(to: row.endpoint, using: params)
@@ -408,7 +464,7 @@ enum SillSavedMacs {
     // MARK: TLS (as Sill's DeviceTLS)
 
     static func tlsParameters(identity: RemoteIdentity, alpn: String, pin: Data?, queue: DispatchQueue,
-                              connectTimeout: Int? = nil, onPinRefused: (() -> Void)? = nil) -> NWParameters {
+                              connectTimeout: Int? = nil, peerToPeer: Bool = false, onPinRefused: (() -> Void)? = nil) -> NWParameters {
         let tls = RemoteTLS.options(identity: identity.tls, role: .client(alpn: alpn), verify: { fp in
             guard let pin else { return fp != nil }
             guard fp == pin else { onPinRefused?(); return false }
@@ -417,7 +473,7 @@ enum SillSavedMacs {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         if let connectTimeout { tcp.connectionTimeout = connectTimeout }
-        return RemoteTLS.parameters(tls: tls, tcp: tcp, peerToPeer: false)
+        return RemoteTLS.parameters(tls: tls, tcp: tcp, peerToPeer: peerToPeer)
     }
 
     static func describe(_ error: NWError) -> String {

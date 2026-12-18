@@ -24,6 +24,11 @@ int SillLiSendScrollEvent(signed char scrollClicks);
 int SillLiSendHighResScrollEvent(short scrollAmount);
 int SillLiSendHScrollEvent(signed char scrollClicks);
 int SillLiSendHighResHScrollEvent(short scrollAmount);
+// A trackpad gesture by Sill's name (swipeUp, swipeDown, swipeLeft, swipeRight, pinch, spread). Returns
+// 1 when a Sill Mac that takes gestures got it, 0 when the caller should send a shortcut of its own.
+int SillSendGesture(const char* name, int fingers);
+// 1 while input goes to a Sill Mac.
+int SillInputIsSill(void);
 
 #ifndef SILL_INPUT_HOOK_IMPL
 #define LiSendMouseMoveEvent SillLiSendMouseMoveEvent

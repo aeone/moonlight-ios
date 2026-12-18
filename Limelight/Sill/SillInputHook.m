@@ -93,3 +93,11 @@ int SillLiSendHighResHScrollEvent(short scrollAmount) {
     [s inputScrollX:scrollAmount y:0];
     return 0;
 }
+
+int SillSendGesture(const char* name, int fingers) {
+    SillSession* s = Current();
+    if (s == nil) return 0;
+    return [s inputGesture:[NSString stringWithUTF8String:name] fingers:fingers] ? 1 : 0;
+}
+
+int SillInputIsSill(void) { return Current() != nil; }

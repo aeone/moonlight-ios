@@ -104,6 +104,8 @@ import StreamProtocol
         case .failure(let e): main { self.onEnded?(e.description) }; return
         case .success(let made): c = made
         }
+        // A session over the network stops the nearby (AWDL) browser, which would make it stutter
+        SillHub.shared.sessionOpen = !SillHub.shared.isNearby(name)
         queue.async {
             self.connection = c
             c.stateUpdateHandler = { [weak self] state in self?.stateChanged(state) }
@@ -118,6 +120,7 @@ import StreamProtocol
     /// Ends the session without calling `onEnded`. Main queue.
     @objc public func stop() {
         onEnded = nil
+        SillHub.shared.sessionOpen = false
         queue.async { self.end(nil) }
         layer.flushAndRemoveImage()
         layer.removeFromSuperlayer()
@@ -289,6 +292,9 @@ import StreamProtocol
         case .macMenu:
             guard let menu = Wire.decode(MacMenu.self, from: payload) else { return }
             main { self.catalog.apply(menu) }
+        case .hostSettings:
+            guard let state = Wire.decode(HostSettingsState.self, from: payload) else { return }
+            main { self.catalog.apply(state) }
         case .cursorShape:
             guard let blob = CursorShapeBlob.decode(payload), let image = UIImage(data: blob.png),
                   blob.size.width > 0, blob.size.height > 0 else { return }

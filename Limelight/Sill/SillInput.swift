@@ -123,4 +123,9 @@ extension SillSession {
     @objc(inputText:) public func inputText(_ text: String) {
         inputQueue.async { self.sendNow(.text(text)) }
     }
+
+    /// A trackpad gesture (kind 28); false when this Mac's Sill doesn't take them. Main queue.
+    @objc(inputGesture:fingers:) public func inputGesture(_ name: String, fingers: Int) -> Bool {
+        catalog.gesture(name, fingers: fingers)
+    }
 }
