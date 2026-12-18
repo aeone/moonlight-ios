@@ -23,6 +23,10 @@
 }
 
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port key:(NSString *)key {
+    return [self initWithHost:host port:port key:key path:@""];
+}
+
+- (instancetype)initWithHost:(NSString *)host port:(NSInteger)port key:(NSString *)key path:(NSString *)path {
     self = [super initWithFrame:CGRectZero];
     _key = key;
     // The stream host can come with its own port ("10.11.1.104:47989"): keep the address only
@@ -83,7 +87,7 @@
     } else {
         if (saved.length) [[NSUserDefaults standardUserDefaults] removeObjectForKey:_key];
         // By default, the page on the machine being streamed from. The gear changes the address.
-        NSString *def = host.length ? [NSString stringWithFormat:@"http://%@:%ld/", host, (long)port] : @"";
+        NSString *def = host.length ? [NSString stringWithFormat:@"http://%@:%ld/%@", host, (long)port, path ?: @""] : @"";
         _field.text = def;
         if (def.length) {
             NSURL *url = [NSURL URLWithString:def];
@@ -186,7 +190,7 @@
 }
 
 static NSArray<NSDictionary *> *SettingsPages(void) {
-    return @[ @{@"title": @"Instruments page (Star Citizen)", @"key": @"InstrumentsURL", @"port": @8743},
+    return @[ @{@"title": @"Star Citizen telemetry deck page", @"key": @"InstrumentsURL", @"port": @8743},
               @{@"title": @"WoW companion page", @"key": @"WowCompanionURL", @"port": @8744} ];
 }
 
@@ -229,6 +233,10 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
     [_rows addObject:[self label:@"Settings" size:20 color:fg bold:YES]];
     NSInteger i = 0;
     for (NSDictionary *p in SettingsPages()) {
+        if (i == 1) {
+            [_rows addObject:[self label:@"Other" size:20 color:fg bold:YES]];
+            [_rows addObject:[self button:@"Open the Star Citizen telemetry deck" action:@selector(openTelemetry) tag:0]];
+        }
         NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:p[@"key"]];
         NSString *def = _host.length ? [NSString stringWithFormat:@"http://%@:%@/", _host, p[@"port"]] : @"(no stream host)";
         [_rows addObject:[self label:p[@"title"] size:15 color:fg bold:YES]];
@@ -264,6 +272,10 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
         [self rebuild];
     }]];
     [[self owner] presentViewController:a animated:YES completion:nil];
+}
+
+- (void)openTelemetry {
+    if (self.onOpenTelemetry) self.onOpenTelemetry();
 }
 
 - (void)useDefault:(UIButton *)b {

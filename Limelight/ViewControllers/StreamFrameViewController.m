@@ -70,8 +70,9 @@ static int gLastRot;
 
 // One companion pane: a mode switcher bar and the view for the chosen mode. The phone has one below
 // the stream, and a second above it when the stream is on an external screen.
-// 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW page (8744), 5 zoom + minimap,
-// 6 WoW page between the two halves of a gamepad, 7 settings
+// 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 Star Citizen telemetry deck (opened from Settings > Other, no tab of its own),
+// 4 WoW page (8744), 5 zoom + minimap, 6 WoW page between the two halves of a gamepad, 7 settings,
+// 8 System page (8744/sys.html: windows, shortcuts, Start menu, tray)
 @interface CompanionPane : NSObject
 @property (nonatomic) NSInteger mode;
 @property (nonatomic, readonly) UISegmentedControl *control;
@@ -103,6 +104,9 @@ static int gLastRot;
 
 - (UISegmentedControl *)control { return _control; }
 
+// The tabs, left to right
+static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @2, @4, @5, @6, @8, @7]; }
+
 // The keyboard, the gamepad and the zoom minimap each can be in only one pane at a time
 + (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : 0; }
 + (BOOL)mode:(NSInteger)a conflictsWith:(NSInteger)b {
@@ -115,7 +119,7 @@ static int gLastRot;
     UIView *host = vc.view;
     ControllerSupport *cs = [vc paneControllerSupport];
     if (_control == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom", @"wowpad", @"cog"];
+        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"shield", @"zoom", @"wowpad", @"system", @"cog"];
         NSMutableArray *items = [NSMutableArray array];
         for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
         _control = [[UISegmentedControl alloc] initWithItems:items];
@@ -137,7 +141,18 @@ static int gLastRot;
         [host addSubview:_gamepad];
     } else if (_mode == 7) {
         _prefs = [[InstrumentsSettingsView alloc] initWithHost:[[vc paneHost] componentsSeparatedByString:@":"].firstObject];
+        __weak CompanionPane *weakSelf = self;
+        _prefs.onOpenTelemetry = ^{
+            CompanionPane *s = weakSelf;
+            if (s == nil) return;
+            // after the tap finishes, so the settings view is not torn down inside its own button action
+            dispatch_async(dispatch_get_main_queue(), ^{ [s chooseMode:3]; [s->_vc paneModeChosen:s]; });
+        };
         [host addSubview:_prefs];
+    } else if (_mode == 8) {
+        _instruments = [[InstrumentsView alloc] initWithHost:[vc paneHost] port:8744 key:@"SystemURL" path:@"sys.html"];
+        _instruments.fallbackURL = @"http://100.117.150.48:8744/sys.html";
+        [host addSubview:_instruments];
     } else if (_mode == 5) {
         _zoom = [[ZoomView alloc] initWithStreamView:[vc paneStreamView]];
         [host addSubview:_zoom];
@@ -157,7 +172,8 @@ static int gLastRot;
         [host addSubview:_kb];
         [host addSubview:_trackpad];
     }
-    _control.selectedSegmentIndex = _mode;
+    NSUInteger tab = [TabModes() indexOfObject:@(_mode)];
+    _control.selectedSegmentIndex = tab == NSNotFound ? UISegmentedControlNoSegment : (NSInteger)tab;
 }
 
 - (void)removeViews {
@@ -189,7 +205,8 @@ static int gLastRot;
 }
 
 - (void)controlChanged:(UISegmentedControl *)c {
-    [self chooseMode:c.selectedSegmentIndex];
+    if (c.selectedSegmentIndex == UISegmentedControlNoSegment) return;
+    [self chooseMode:TabModes()[c.selectedSegmentIndex].integerValue];
     [_vc paneModeChosen:self];
 }
 
@@ -608,7 +625,7 @@ static int gLastRot;
     if (_extAttached) {
         // the stream's own place above the fold holds a second pane while the stream is elsewhere
         if (_topPane == nil) {
-            _topPane = [[CompanionPane alloc] initWithController:self mode:([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 3 : 4)];
+            _topPane = [[CompanionPane alloc] initWithController:self mode:([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 8 : 4)];
             [_topPane install];
         }
         [_topPane layoutInRect:streamRect full:full bottom:NO];
@@ -656,7 +673,7 @@ static int gLastRot;
 - (void)paneModeChosen:(CompanionPane *)pane {
     CompanionPane *other = pane == _bottomPane ? _topPane : _bottomPane;
     if (other != nil && [CompanionPane mode:pane.mode conflictsWith:other.mode]) {
-        [other chooseMode:pane.mode == 4 ? 3 : 4];
+        [other chooseMode:pane.mode == 4 ? 8 : 4];
     }
     [self.view setNeedsLayout];
 }
