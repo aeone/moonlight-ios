@@ -409,11 +409,11 @@ enum SillSavedMacs {
     }
 
     static func describe(_ error: NWError) -> String {
-        switch RemoteTLS.status(of: error) {
-        case -9825?: return "The Mac refused this device's certificate: it isn't paired (or was removed on the Mac)."
-        case -9808?: return "The Mac's key didn't match the one saved when pairing."
-        case -9838?: return "The Mac doesn't speak this Sill protocol."
-        case -9836?: return "The Mac's door isn't TLS."
+        switch RemoteTLS.status(of: error) ?? 0 {
+        case -9825: return "The Mac refused this device's certificate: it isn't paired (or was removed on the Mac)."
+        case -9808: return "The Mac's key didn't match the one saved when pairing."
+        case -9838: return "The Mac doesn't speak this Sill protocol."
+        case -9836: return "The Mac's door isn't TLS."
         default: return "Connection failed: \(error)"
         }
     }
