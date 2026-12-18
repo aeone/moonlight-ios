@@ -84,18 +84,18 @@ enum SillKeys {
 
 extension SillSession {
     /// A relative move in Moonlight's units (about a pixel of a 1920-wide picture).
-    @objc public func inputMoveBy(x dx: Int, y dy: Int) {
+    @objc(inputMoveByX:y:) public func inputMoveBy(x dx: Int, y dy: Int) {
         let (w, h) = videoAspectReference()
         inputQueue.async { self.moveCursor(toX: self.cursor.0 + Double(dx) / w, y: self.cursor.1 + Double(dy) / h) }
     }
 
     /// An absolute position as a 0…1 fraction of the picture.
-    @objc public func inputPosition(x: Double, y: Double) {
+    @objc(inputPositionX:y:) public func inputPosition(x: Double, y: Double) {
         inputQueue.async { self.moveCursor(toX: x, y: y) }
     }
 
     /// Moonlight's BUTTON_LEFT 1, MIDDLE 2, RIGHT 3; the Mac takes left and right.
-    @objc public func inputButton(_ button: Int, down: Bool) {
+    @objc(inputButton:down:) public func inputButton(_ button: Int, down: Bool) {
         let action: PointerAction
         switch button {
         case 1: action = down ? .leftDown : .leftUp
@@ -106,7 +106,7 @@ extension SillSession {
     }
 
     /// Wheel amounts in Moonlight's units (120 a notch; positive y is up, positive x is right).
-    @objc public func inputScroll(x: Int, y: Int) {
+    @objc(inputScrollX:y:) public func inputScroll(x: Int, y: Int) {
         let step = 0.04   // of the picture, per notch
         inputQueue.async {
             let c = self.cursor
@@ -114,13 +114,13 @@ extension SillSession {
         }
     }
 
-    @objc public func inputKey(_ vk: Int, down: Bool, modifiers: UInt8) {
+    @objc(inputKey:down:modifiers:) public func inputKey(_ vk: Int, down: Bool, modifiers: UInt8) {
         guard let usage = SillKeys.hid(vk: vk) else { return }
         let flags = SillKeys.flags(moonlight: modifiers)
         inputQueue.async { self.sendNow(.key(hidUsage: usage, down: down, modifiers: flags)) }
     }
 
-    @objc public func inputText(_ text: String) {
+    @objc(inputText:) public func inputText(_ text: String) {
         inputQueue.async { self.sendNow(.text(text)) }
     }
 }
