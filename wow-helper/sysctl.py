@@ -93,13 +93,13 @@ def press(keys):
 
 SHORTCUTS = [
     ("Desktop", [("desk", "Show desktop", "win+d"), ("task", "Task view", "win+tab"), ("alttab", "Alt+Tab", "alt+tab"),
-                 ("start", "Start menu", "win"), ("search", "Search", "win+s"), ("run", "Run…", "win+r"),
-                 ("vdn", "New virtual desktop", "win+ctrl+d"), ("vleft", "Desktop ◀", "win+ctrl+left"), ("vright", "Desktop ▶", "win+ctrl+right")]),
-    ("Windows", [("snl", "Snap left", "win+left"), ("snr", "Snap right", "win+right"), ("max", "Maximise", "win+up"),
-                 ("min", "Minimise / restore", "win+down"), ("alt4", "Close (Alt+F4)", "alt+f4"), ("full", "Fullscreen (F11)", "f11")]),
-    ("Tools", [("tm", "Task Manager", "ctrl+shift+esc"), ("exp", "File Explorer", "win+e"), ("snip", "Screenshot tool", "win+shift+s"),
-               ("clip", "Clipboard history", "win+v"), ("notif", "Notifications", "win+n"), ("qs", "Quick settings", "win+a"),
-               ("set", "Settings", "win+i"), ("proj", "Display / project", "win+p"), ("emoji", "Emoji", "win+.")]),
+                 ("start", "Start", "win"), ("search", "Search", "win+s"), ("run", "Run", "win+r"),
+                 ("vdn", "New desk", "win+ctrl+d"), ("vleft", "Desk ◀", "win+ctrl+left"), ("vright", "Desk ▶", "win+ctrl+right")]),
+    ("Windows", [("snl", "Snap ◀", "win+left"), ("snr", "Snap ▶", "win+right"), ("max", "Maximise", "win+up"),
+                 ("min", "Min / restore", "win+down"), ("alt4", "Alt+F4", "alt+f4"), ("full", "Fullscreen", "f11")]),
+    ("Tools", [("tm", "Task Mgr", "ctrl+shift+esc"), ("exp", "Explorer", "win+e"), ("snip", "Snip", "win+shift+s"),
+               ("clip", "Clipboard", "win+v"), ("notif", "Notifs", "win+n"), ("qs", "Quick set", "win+a"),
+               ("set", "Settings", "win+i"), ("proj", "Display", "win+p"), ("emoji", "Emoji", "win+.")]),
 ]
 SC = {i: ks for _g, rows in SHORTCUTS for i, _l, ks in rows}
 VK["."] = 0xBE
