@@ -39,8 +39,9 @@ a bridge the taps are inert.
 
 ## Tabs
 
-- **Bags / Char / Acts / Info**: icon grids with quality borders and stack counts, tap an item for detail; actions show cooldown sweep, key label, usable/range tint.
-- **Quest**: zone list, then quests, then quest detail (objectives, description, distance, rewards, turn-in). `window.wcBack()` goes one level back (for a native back button).
+- **Bags**: Slots | Type switch (remembered in localStorage `wc.bagsort`; Type groups by `itype`, sorted by quality then name). Tapping an item shows ilvl, type, flags, stats and tip lines; equippable items (`equip` INVTYPE_*) are compared with the equipped item(s) of the matching slot(s) (rings/trinkets with both, one-hand weapons with main and off hand) with per-stat deltas and an ilvl delta, or 'nothing equipped'. Tapping an equipped item on Char shows its stats and tip.
+- **Char / Acts / Info**: icon grids with quality borders and stack counts, tap an item for detail; actions show cooldown sweep, key label, usable/range tint.
+- **Quest**: below 600 px a drill-down (zone list, quests in the zone, quest detail) with a Back button and a Quests > Zone > Quest breadcrumb; at 600 px and wider a side-by-side master/detail. `window.wcBack()` goes one level back (for a native back button).
 - **Party**: members with class colour, level, role, power type, dead/offline; buffs cast on you by others. Says "not in a group" when alone.
 - **Social**: Friends (incl. Battle.net) and Guild, online first, offline behind a toggle. Needs WowCompanionSocial; otherwise says to enable it and /reload.
 - **Macro**: macro cells of the action-bar layers (tappable, same bridge contract) and keybound macro slots. Macro names exist only for hud cells; slots and bodies are not sent, which needs an add-on change.

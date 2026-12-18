@@ -163,3 +163,26 @@ h2.tg.c:before{content:"▸ "}
   .cell{--ic:34px}
   #tabs button{padding:0 4px;font-size:10px}
 }
+
+/* round 2: quests drill-down (real buttons), split view, bag sort, item compare */
+button.li{width:100%;background:none;border:0;border-bottom:1px solid #211c14;color:inherit;font:inherit;text-align:left;min-height:30px}
+button.li.sel{background:#241f17;box-shadow:inset 3px 0 #d4a94a}
+.crumb .bc{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9a8e74}
+.crumb .bc button{background:none;border:0;padding:0;color:#d4a94a;font-size:11px;text-decoration:underline}
+.crumb .bc span{color:#e8dcc0}
+.crumb button[data-a=qback]{padding:3px 10px;font-weight:600}
+.zh{padding:6px 6px 2px;font-size:11px;font-weight:600;color:#f2c75c;border-bottom:1px solid #3a3022}
+.qsplit{display:flex;height:100%}
+.qm{flex:0 0 42%;max-width:340px;overflow-y:auto;border-right:1px solid #3a3022}
+.qdet{flex:1;min-width:0;overflow-y:auto}
+#t-quests:not([hidden]){height:100%}
+.seg{display:inline-flex;margin-left:auto;margin-right:6px}
+.seg button{background:#241f17;border:1px solid #3a3022;color:#9a8e74;font-size:10px;padding:0 8px;line-height:16px}
+.seg button:first-child{border-radius:3px 0 0 3px}.seg button:last-child{border-radius:0 3px 3px 0;border-left:0}
+.seg button.on{background:#3a3022;color:#f2c75c}
+.bh b{color:#d4a94a}
+.detail{max-height:55vh;overflow-y:auto}
+.stl{display:flex;flex-wrap:wrap;gap:1px 10px;font-size:10px;margin-top:2px}
+.cmp{margin-top:3px;border-top:1px dashed #3a3022;padding-top:2px}
+.cmp .cr{font-size:10px;margin-top:2px}
+@media (max-width:340px){#tabs button{padding:0 3px;font-size:10px;letter-spacing:-.2px}}

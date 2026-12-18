@@ -20,7 +20,7 @@ const nf = n => Number(n).toLocaleString('en-US');
 let S = null, H = null, tab = 'map', fetchErr = null, fetchedAt = 0;
 window.__wcState = () => S;   // test hook
 // UI state that survives the 1 s re-render
-const UI = {bag: null, eq: null, coll: {rep: 1, sk: 1, cur: 1}, q: {zone: null, id: null},
+const UI = {bagSort: (() => { try { return localStorage.getItem('wc.bagsort') || 'slots'; } catch (_) { return 'slots'; } })(), bag: null, eq: null, coll: {rep: 1, sk: 1, cur: 1}, q: {zone: null, id: null},
             chat: {sub: 'all', stick: true, seen: 0}, soc: {sub: 'friends', off: {}}, au: {}, hide: {}};
 
 // Only touch the DOM when the markup really changed (keeps scroll, selection and image loads calm).
@@ -90,12 +90,14 @@ function renderTab() {
 
 // one delegated click handler: every interactive element carries data-a (action) + data-v
 const ACT = {
+  bagsort: v => { UI.bagSort = v; try { localStorage.setItem('wc.bagsort', v); } catch (_) {} },
   bag: v => { UI.bag = UI.bag === v ? null : v; },
   eq: v => { UI.eq = UI.eq === v ? null : v; },
   coll: v => { UI.coll[v] = !UI.coll[v]; },
   au: v => { UI.au[v] = !UI.au[v]; },
   qzone: v => { UI.q = {zone: v, id: null}; $('main').scrollTop = 0; },
-  qopen: v => { UI.q.id = v; $('main').scrollTop = 0; },
+  qopen: (v, a) => { if (a && a.dataset.z != null) UI.q.zone = a.dataset.z; UI.q.id = v; $('main').scrollTop = 0; },
+  qroot: () => { UI.q = {zone: null, id: null}; $('main').scrollTop = 0; },
   qback: () => { qBack(); },
   chsub: v => { UI.chat.sub = v; UI.chat.stick = true; },
   chjump: () => { UI.chat.stick = true; const l = $('#chlog'); if (l) l.scrollTop = l.scrollHeight; const j = $('#chjump'); if (j) j.hidden = true; },
@@ -112,6 +114,7 @@ document.addEventListener('click', ev => {
 });
 function qBack() { if (UI.q.id != null) UI.q.id = null; else UI.q.zone = null; $('main').scrollTop = 0; }
 // For a hosting app / gamepad "B": returns true if the page consumed it (quest drill-down).
+window.addEventListener('resize', () => { if (typeof renderTab === 'function') renderTab(); });
 window.wcBack = () => { if (tab === 'quests' && (UI.q.zone != null || UI.q.id != null)) { qBack(); renderTab(); return true; } return false; };
 
 // ---------------------------------------------------------------- top bar
@@ -288,41 +291,103 @@ function classOf(name) {
   return classOf.m.get(k) || null;
 }
 
+// ---------------------------------------------------------------- items: detail + compare
+const INVSLOTS = {INVTYPE_HEAD: [1], INVTYPE_NECK: [2], INVTYPE_SHOULDER: [3], INVTYPE_BODY: [4], INVTYPE_CHEST: [5], INVTYPE_ROBE: [5],
+  INVTYPE_WAIST: [6], INVTYPE_LEGS: [7], INVTYPE_FEET: [8], INVTYPE_WRIST: [9], INVTYPE_HAND: [10], INVTYPE_FINGER: [11, 12],
+  INVTYPE_TRINKET: [13, 14], INVTYPE_CLOAK: [15], INVTYPE_WEAPON: [16, 17], INVTYPE_2HWEAPON: [16], INVTYPE_WEAPONMAINHAND: [16],
+  INVTYPE_SHIELD: [17], INVTYPE_WEAPONOFFHAND: [17], INVTYPE_HOLDABLE: [17], INVTYPE_RANGED: [18], INVTYPE_RANGEDRIGHT: [18],
+  INVTYPE_THROWN: [18], INVTYPE_RELIC: [18], INVTYPE_TABARD: [19]};
+const SLOTNAME = {1: 'Head', 2: 'Neck', 3: 'Shoulder', 4: 'Shirt', 5: 'Chest', 6: 'Waist', 7: 'Legs', 8: 'Feet', 9: 'Wrist', 10: 'Hands',
+  11: 'Ring 1', 12: 'Ring 2', 13: 'Trinket 1', 14: 'Trinket 2', 15: 'Back', 16: 'Main hand', 17: 'Off hand', 18: 'Ranged', 19: 'Tabard'};
+const fmtv = v => Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10);
+const sgn = v => (v > 0 ? '+' : '') + fmtv(v);
+function statsHTML(stats) {
+  if (!stats || !stats.length) return '';
+  return '<div class="stl">' + stats.map(s => `<span><b class="${s.v < 0 ? 'bad' : 'ok'}">${sgn(s.v)}</b> ${e(s.n || s.k)}</span>`).join('') + '</div>';
+}
+function compareHTML(it) {
+  const slots = INVSLOTS[it.equip];
+  if (!slots) return '';
+  const eq = new Map((S.equipped || []).filter(r => r.item || r.id).map(r => [r.slot, r]));
+  let h = '<div class="cmp">';
+  for (const s of slots) {
+    const cur = eq.get(s);
+    const lab = SLOTNAME[s] || 'slot ' + s;
+    if (!cur) { h += `<div class="cr"><span class="dim">${lab}:</span> nothing equipped</div>`; continue; }
+    const nw = new Map((it.stats || []).map(x => [x.k, x])), od = new Map((cur.stats || []).map(x => [x.k, x]));
+    const rows = [];
+    for (const k of new Set([...nw.keys(), ...od.keys()])) {
+      const d = (nw.get(k) ? nw.get(k).v : 0) - (od.get(k) ? od.get(k).v : 0);
+      if (Math.abs(d) > 1e-9) rows.push([d, (nw.get(k) || od.get(k)).n || k]);
+    }
+    rows.sort((a, b) => b[0] - a[0]);
+    const il = it.ilvl != null && cur.ilvl != null ? it.ilvl - cur.ilvl : null;
+    h += `<div class="cr"><span class="dim">vs ${lab}</span> <b style="color:${Q[cur.quality] || '#e8dcc0'}">${e(cur.item || cur.name)}</b>` +
+      (il != null ? ` <span class="${il > 0 ? 'ok' : il < 0 ? 'bad' : 'dim'}">ilvl ${sgn(il)}</span>` : '') + '</div>';
+    h += rows.length ? '<div class="stl">' + rows.map(([d, n]) => `<span><b class="${d > 0 ? 'ok' : 'bad'}">${sgn(d)}</b> ${e(n)}</span>`).join('') + '</div>'
+                     : '<div class="dim cr">no stat difference</div>';
+  }
+  if (it.equip === 'INVTYPE_2HWEAPON') { const oh = eq.get(17); if (oh) h += `<div class="cr dim">also replaces off hand: ${e(oh.item || oh.name)}</div>`; }
+  return h + '</div>';
+}
+// o: {it, nm, label, compare}
+function itemDetail(o) {
+  const it = o.it, nm = o.nm;
+  const sub = it.itype ? it.itype + (it.isub && it.isub !== it.itype ? ' / ' + it.isub : '') : '';
+  const flags = [it.bound && 'bound', it.quest && 'quest item', it.locked && 'locked', it.use && 'usable', it.readable && 'readable',
+    it.noValue && 'no sell value', it.dur != null && 'durability ' + it.dur + '%'].filter(Boolean);
+  const tip = (it.tip || []).slice(1).filter(t => t && t.t && !/^[+-]?\d+(\.\d+)? [A-Za-z' ]+$/.test(t.t) && t.t !== 'Soulbound')
+    .slice(0, 12).map(t => `<div style="color:#${/^[0-9a-f]{6}$/i.test(t.c || '') ? t.c : 'c9bfa6'}">${e(t.t)}${t.r ? ` <span class="dim">${e(t.r)}</span>` : ''}</div>`).join('');
+  return `<div class="detail">${icn(it.icon, {q: it.quality, letter: nm.slice(0, 3)})}<div class="tx">` +
+    `<div><b style="color:${Q[it.quality] || '#e8dcc0'}">${e(nm)}</b>${it.count > 1 ? ` <span class="dim">×${it.count}</span>` : ''}</div>` +
+    `<div class="dim">${[o.label, it.ilvl && 'ilvl ' + it.ilvl, sub, it.equip && it.equip.replace('INVTYPE_', '').toLowerCase()].filter(Boolean).map(e).join(' · ')}</div>` +
+    (flags.length ? `<div class="dim">${flags.map(e).join(' · ')}</div>` : '') +
+    statsHTML(it.stats) + (tip ? `<div class="tip">${tip}</div>` : '') + (o.compare ? compareHTML(it) : '') + '</div></div>';
+}
+
 // ---------------------------------------------------------------- bags tab
+const TYPE_ORDER = ['Weapon', 'Armor', 'Consumable', 'Quest', 'Container', 'Trade Goods', 'Recipe', 'Reagent', 'Projectile', 'Miscellaneous'];
+function bagMode() { return UI.bagSort === 'type' ? 'type' : 'slots'; }
 function renderBags() {
   const el = $('#t-bags'), b = S.bags;
   if (!b) { setHTML(el, '<div class="empty">no bag data yet — enable the WowCompanion core add-on and /reload</div>'); return; }
   const mny = (S.player && S.player.money) || 0;
-  const byBag = {};
-  for (const it of (b.items || [])) (byBag[it.bag ?? 0] = byBag[it.bag ?? 0] || []).push(it);
-  let sel = null;
+  const items = b.items || [];
+  const keyOf = it => (it.bag ?? 0) + ':' + it.slot;
+  const sel = UI.bag ? items.find(i => keyOf(i) === UI.bag) : null;
+  const cell = it => {
+    const key = keyOf(it), nm = it.name || ('#' + it.id);
+    const marks = (it.quest ? '<span class="tl q">!</span>' : '') + (it.locked ? '<span class="tl l">⚿</span>' : '');
+    return `<span data-a="bag" data-v="${key}" title="${e(nm)}">` + icn(it.icon, {q: it.quality, letter: nm.slice(0, 3),
+      cls: UI.bag === key ? 'sel' : '', inner: marks + (it.count > 1 ? `<span class="n">${it.count}</span>` : '')}) + '</span>';
+  };
   let grid = '<div class="grid">';
-  for (const bag of (b.bags || [])) {
-    const its = byBag[bag.bag] || [];
-    const bySlot = new Map(its.map(i => [i.slot, i]));
-    const zero = bySlot.has(0);
-    grid += `<div class="bh">${e(bag.name || (bag.bag === 0 ? 'Backpack' : 'Bag ' + bag.bag))} · ${bag.slots - (bag.free ?? 0)}/${bag.slots}</div>`;
-    for (let s = zero ? 0 : 1; s < (zero ? bag.slots : bag.slots + 1); s++) {
-      const it = bySlot.get(s), key = bag.bag + ':' + s;
-      if (!it) { grid += '<span class="ic e"><span class="lt"></span></span>'; continue; }
-      if (UI.bag === key) sel = it;
-      const marks = (it.quest ? '<span class="tl q">!</span>' : '') + (it.locked ? '<span class="tl l">⚿</span>' : '');
-      const nm = it.name || ('#' + it.id);
-      grid += `<span data-a="bag" data-v="${key}" title="${e(nm)}">` + icn(it.icon, {q: it.quality, letter: nm.slice(0, 3),
-        cls: UI.bag === key ? 'sel' : '', inner: marks + (it.count > 1 ? `<span class="n">${it.count}</span>` : '')}) + '</span>';
+  if (bagMode() === 'type') {
+    const g = new Map();
+    for (const it of items) { const t = it.itype || 'Other'; if (!g.has(t)) g.set(t, []); g.get(t).push(it); }
+    const ord = t => { const i = TYPE_ORDER.indexOf(t); return i < 0 ? 50 : i; };
+    for (const [t, list] of [...g.entries()].sort((a, c) => ord(a[0]) - ord(c[0]) || a[0].localeCompare(c[0]))) {
+      list.sort((a, c) => (c.quality || 0) - (a.quality || 0) || String(a.name || '').localeCompare(String(c.name || '')));
+      grid += `<div class="bh"><b>${e(t)}</b> ${list.length}</div>` + list.map(cell).join('');
+    }
+  } else {
+    const byBag = {};
+    for (const it of items) (byBag[it.bag ?? 0] = byBag[it.bag ?? 0] || []).push(it);
+    for (const bag of (b.bags || [])) {
+      const bySlot = new Map((byBag[bag.bag] || []).map(i => [i.slot, i]));
+      const zero = bySlot.has(0);
+      grid += `<div class="bh">${e(bag.name || (bag.bag === 0 ? 'Backpack' : 'Bag ' + bag.bag))} · ${bag.slots - (bag.free ?? 0)}/${bag.slots}</div>`;
+      for (let s = zero ? 0 : 1; s < (zero ? bag.slots : bag.slots + 1); s++) {
+        const it = bySlot.get(s);
+        grid += it ? cell(it) : '<span class="ic e"><span class="lt"></span></span>';
+      }
     }
   }
   grid += '</div>';
-  let det = '<div class="detail"><span class="hint">tap an item for details</span></div>';
-  if (sel) {
-    const nm = sel.name || ('#' + sel.id);
-    const flags = [sel.bound && 'bound', sel.quest && 'quest item', sel.locked && 'locked', sel.use && 'use', sel.readable && 'readable', sel.noValue && 'no sell value'].filter(Boolean);
-    det = `<div class="detail">${icn(sel.icon, {q: sel.quality, letter: nm.slice(0, 3)})}<div class="tx">` +
-      `<div><b style="color:${Q[sel.quality] || '#e8dcc0'}">${e(nm)}</b>${sel.count > 1 ? ` <span class="dim">×${sel.count}</span>` : ''}</div>` +
-      `<div class="dim">${[sel.ilvl && 'ilvl ' + sel.ilvl, sel.itype && (sel.itype + (sel.isub && sel.isub !== sel.itype ? ' / ' + sel.isub : '')), 'id ' + sel.id].filter(Boolean).map(e).join(' · ')}</div>` +
-      (flags.length ? `<div class="dim">${flags.map(e).join(' · ')}</div>` : '') + '</div></div>';
-  }
-  setHTML(el, `<div class="bar"><span class="t">Bags ${b.total - b.free}/${b.total}</span><span>${money(mny)}</span></div>` + det + grid);
+  const det = sel ? itemDetail({it: sel, nm: sel.name || ('#' + sel.id), compare: true})
+                  : '<div class="detail"><span class="hint">tap an item for details</span></div>';
+  const seg = `<span class="seg"><button class="${bagMode() === 'slots' ? 'on' : ''}" data-a="bagsort" data-v="slots">Slots</button><button class="${bagMode() === 'type' ? 'on' : ''}" data-a="bagsort" data-v="type">Type</button></span>`;
+  setHTML(el, `<div class="bar"><span class="t">Bags ${b.total - b.free}/${b.total}</span>${seg}<span>${money(mny)}</span></div>` + det + grid);
 }
 
 // ---------------------------------------------------------------- character tab
@@ -354,23 +419,19 @@ function renderChar() {
     h += '<h2>Equipment</h2><div class="grid">';
     for (const r of [...eq].sort((a, b) => ord(a) - ord(b))) {
       const filled = !!(r.item || r.id);
-      if (UI.eq === r.slot) selEq = r;
+      if (String(UI.eq) === String(r.slot)) selEq = r;
       let inner = '';
       if (filled && r.ilvl) inner += `<span class="tl">${r.ilvl}</span>`;
       if (filled && r.dur != null && r.dur < 100) inner += `<span class="db"><i style="width:${r.dur}%;background:${r.dur < 25 ? '#e06b5a' : r.dur < 60 ? '#f2c75c' : '#5ec85e'}"></i></span>`;
       h += `<span data-a="eq" data-v="${r.slot}" title="${e(r.name || '')}">` + (filled
-        ? icn(r.icon, {q: r.quality, bc: r.alert === 2 ? '#e06b5a' : null, letter: (r.item || '').slice(0, 3), inner, cls: UI.eq === r.slot ? 'sel' : ''})
-        : `<span class="ic e ${UI.eq === r.slot ? 'sel' : ''}"><span class="lt">${SLOT_ABBR[r.slot] ?? e((r.name || '').slice(0, 2))}</span></span>`) + '</span>';
+        ? icn(r.icon, {q: r.quality, bc: r.alert === 2 ? '#e06b5a' : null, letter: (r.item || '').slice(0, 3), inner, cls: String(UI.eq) === String(r.slot) ? 'sel' : ''})
+        : `<span class="ic e ${String(UI.eq) === String(r.slot) ? 'sel' : ''}"><span class="lt">${SLOT_ABBR[r.slot] ?? e((r.name || '').slice(0, 2))}</span></span>`) + '</span>';
     }
     h += '</div>';
     if (selEq) {
       const r = selEq;
-      const tip = (r.tip || []).slice(1, 13).map(t => `<div style="color:#${/^[0-9a-f]{6}$/i.test(t.c || '') ? t.c : 'c9bfa6'}">${e(t.t)}${t.r ? ` <span class="dim">${e(t.r)}</span>` : ''}</div>`).join('');
-      h += `<div class="detail">${r.item ? icn(r.icon, {q: r.quality, letter: r.item.slice(0, 3)}) : ''}<div class="tx">` +
-        (r.item ? `<div><b style="color:${Q[r.quality] || '#e8dcc0'}">${e(r.item)}</b> <span class="dim">${e(r.name || '')}</span></div>` +
-          `<div class="dim">${[r.ilvl && 'ilvl ' + r.ilvl, r.dur != null && 'durability ' + r.dur + '%'].filter(Boolean).join(' · ')}</div>` +
-          `<div class="tip">${tip || (r.stats || []).map(s => `<div>${s.v > 0 ? '+' : ''}${s.v} ${e(s.n)}</div>`).join('')}</div>`
-          : `<div class="dim">${e(r.name || 'slot')} — empty</div>`) + '</div></div>';
+      h += r.item ? itemDetail({it: Object.assign({}, r, {dur: r.dur != null && r.dur < 100 ? r.dur : null}), nm: r.item, label: r.name, compare: false})
+                  : `<div class="detail"><div class="dim">${e(r.name || 'slot')} — empty</div></div>`;
     }
   } else h += '<div class="empty">no equipment data yet</div>';
 
@@ -554,6 +615,34 @@ function renderInfo() {
 
 // ---------------------------------------------------------------- quests tab (zones > quests > quest)
 function qKey(q, i) { return String(q.id ?? q.title ?? i); }
+const qWide = () => window.innerWidth >= 600;
+function questDetail(q, zone) {
+  const mapName = id => (S.questMaps && S.questMaps[id]) || '';
+  const H = t => `<h2 style="margin-left:0">${t}</h2>`;
+  let h = `<div class="qd"><div class="tt ${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</div><div>` +
+    (q.lv ? `<span class="tag">Lv ${q.lv}</span>` : '') + (q.ready || q.done ? '<span class="tag ok">ready to hand in</span>' : '') + (q.failed ? '<span class="tag bad">failed</span>' : '') +
+    (q.watch ? '<span class="tag">tracked</span>' : '') + (q.trivial ? '<span class="tag">low level</span>' : '') +
+    (q.grp ? '<span class="tag">group</span>' : '') + (q.dist != null ? `<span class="tag">${nf(q.dist)} yd away</span>` : '') + '</div>';
+  const objs = q.objs && q.objs.length ? q.objs : (q.obj || []).map(t => ({t}));
+  if (objs.length) {
+    h += H('Objectives');
+    for (const o of objs) {
+      const multi = o.need > 1;
+      h += `<div class="ob"><span class="${o.f ? 'ok' : ''}">${o.f ? '✓ ' : '• '}${e(o.t)}</span>` + (multi ? pbar((o.have || 0) / o.need, o.f ? '#3f8f3a' : '#9a7a2a', `${o.have || 0}/${o.need}`) : '') + '</div>';
+    }
+  }
+  if (q.desc) h += H('Story') + `<div class="desc">${e(q.desc)}</div>`;
+  const rw = q.rw || {};
+  const items = (arr, lab) => arr && arr.length ? `<div class="dim" style="font-size:10px;margin-top:2px">${lab}</div><div class="chips" style="padding:1px 0">` + arr.map(r =>
+    `<span class="chip2">${icn(r.ic, {cls: 'sm', q: r.q, letter: (r.n || '').slice(0, 2), inner: r.c > 1 ? `<span class="n">${r.c}</span>` : ''})}<span class="${r.u === false ? 'dim' : ''}" style="color:${r.u === false ? '' : (Q[r.q] || '')}">${e(r.n)}</span></span>`).join('') + '</div>' : '';
+  const rwHtml = (rw.xp ? `<div>${nf(rw.xp)} experience</div>` : '') + (rw.m ? `<div>${money(rw.m)}</div>` : '') +
+    items(rw.ch, 'Choose one') + items(rw.it, 'You will receive') +
+    (rw.sp && rw.sp.length ? `<div class="chips" style="padding:1px 0">${rw.sp.map(s => `<span class="chip2">${icn(s.ic, {cls: 'sm', letter: (s.n || '').slice(0, 2)})}<span>${e(s.n)}</span></span>`).join('')}</div>` : '');
+  if (rwHtml) h += H('Rewards') + rwHtml;
+  const ti = (q.turnin || []).filter(t => t && t.n);
+  if (ti.length) h += H('Turn in') + ti.map(t => `<div>${e(t.n)} <span class="dim">${[mapName(t.m), t.x != null && `${(t.x * 100).toFixed(0)}, ${(t.y * 100).toFixed(0)}`].filter(Boolean).map(e).join(' · ')}</span></div>`).join('');
+  return h + '</div>';
+}
 function renderQuests() {
   const el = $('#t-quests');
   const qs = S.quests || [];
@@ -562,57 +651,40 @@ function renderQuests() {
   const diff = lv => { const d = lv - plvl; return !plvl || !lv ? '#e8dcc0' : d <= -6 ? '#9d9d9d' : d <= -3 ? '#5ec85e' : d <= 2 ? '#f2d24a' : d <= 4 ? '#ff9a3a' : '#e06b5a'; };
   const groups = new Map();
   qs.forEach((q, i) => { const z = q.zone || 'Other'; if (!groups.has(z)) groups.set(z, []); groups.get(z).push([q, i]); });
-  // leave a drill-down whose target no longer exists (quest handed in, zone emptied)
   if (UI.q.zone != null && !groups.has(UI.q.zone)) UI.q = {zone: null, id: null};
   let cur = null;
   if (UI.q.id != null && UI.q.zone != null) cur = groups.get(UI.q.zone).find(([q, i]) => qKey(q, i) === UI.q.id);
   if (UI.q.id != null && !cur) UI.q.id = null;
   const here = S.player && S.player.zone;
-  let h = '';
-  if (UI.q.zone == null) {
-    const zs = [...groups.entries()].sort((a, b) => (b[0] === here) - (a[0] === here) || b[1].length - a[1].length);
-    h += `<div class="bar"><span class="t">Quests ${qs.length}/${S.questMax || 25}</span>${S.questFocus ? `<span class="dim">focus: ${e(typeof S.questFocus === 'object' ? (S.questFocus.title || S.questFocus.q || '') : S.questFocus)}</span>` : ''}</div>`;
+  const zs = [...groups.entries()].sort((a, b) => (b[0] === here) - (a[0] === here) || b[1].length - a[1].length);
+  const head = `<div class="bar"><span class="t">Quests ${qs.length}/${S.questMax || 25}</span>${S.questFocus ? `<span class="dim">focus: ${e(typeof S.questFocus === 'object' ? (S.questFocus.title || S.questFocus.q || '') : S.questFocus)}</span>` : ''}</div>`;
+  const qrow = (q, i, z, selected) => {
+    const st = q.failed ? '<span class="bad">failed</span>' : (q.ready || q.done) ? '<span class="ok">ready</span>' : '';
+    const o = (q.obj || [])[0];
+    return `<button class="li ${selected ? 'sel' : ''}" data-a="qopen" data-v="${e(qKey(q, i))}" data-z="${e(z)}"><span class="m"><div><span style="color:${diff(q.lv)}">${q.lv || ''}</span> <b class="${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</b></div>` +
+      (o ? `<div class="dim" style="font-size:10px">${e(String(o).split('\n')[0])}</div>` : '') + '</span>' +
+      `<span class="r">${st}${q.dist != null ? `<div>${nf(q.dist)}y</div>` : ''}</span><span class="go">›</span></button>`;
+  };
+  let h;
+  if (qWide()) {
+    // side by side: every zone with its quests on the left, the open quest on the right
+    let left = head;
+    for (const [z, list] of zs) {
+      left += `<div class="zh">${e(z)}${z === here ? ' <span class="tag">here</span>' : ''} <span class="dim">${list.length}</span></div>`;
+      for (const [q, i] of list) left += qrow(q, i, z, cur && cur[0] === q);
+    }
+    h = `<div class="qsplit"><div class="qm">${left}</div><div class="qdet">${cur ? questDetail(cur[0]) : '<div class="empty">select a quest on the left</div>'}</div></div>`;
+  } else if (UI.q.zone == null) {
+    h = head;
     for (const [z, list] of zs) {
       const ready = list.filter(([q]) => q.ready || q.done).length;
-      h += `<div class="li" data-a="qzone" data-v="${e(z)}"><div class="m"><div>${e(z)}${z === here ? ' <span class="tag">here</span>' : ''}</div></div>` +
-        `<div class="r">${ready ? `<span class="ok">${ready} ready</span> · ` : ''}${list.length}</div><span class="go">›</span></div>`;
-    }
-  } else if (!cur) {
-    h += `<div class="crumb"><button data-a="qback">‹ Zones</button><span class="t">${e(UI.q.zone)}</span></div>`;
-    for (const [q, i] of groups.get(UI.q.zone)) {
-      const st = q.failed ? '<span class="bad">failed</span>' : (q.ready || q.done) ? '<span class="ok">ready</span>' : '';
-      const o = (q.obj || [])[0];
-      h += `<div class="li" data-a="qopen" data-v="${e(qKey(q, i))}"><div class="m"><div><span style="color:${diff(q.lv)}">${q.lv || ''}</span> <b class="${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</b></div>` +
-        (o ? `<div class="dim" style="font-size:10px">${e(String(o).split('\n')[0])}</div>` : '') + '</div>' +
-        `<div class="r">${st}${q.dist != null ? `<div>${nf(q.dist)}y</div>` : ''}</div><span class="go">›</span></div>`;
+      h += `<button class="li" data-a="qzone" data-v="${e(z)}"><span class="m"><div>${e(z)}${z === here ? ' <span class="tag">here</span>' : ''}</div></span>` +
+        `<span class="r">${ready ? `<span class="ok">${ready} ready</span> · ` : ''}${list.length}</span><span class="go">›</span></button>`;
     }
   } else {
-    const q = cur[0];
-    const mapName = id => (S.questMaps && S.questMaps[id]) || '';
-    h += `<div class="crumb"><button data-a="qback">‹ ${e(UI.q.zone)}</button><span class="t dim">${q.lv ? 'Lv ' + q.lv : ''}</span></div><div class="qd">` +
-      `<div class="tt ${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</div><div>` +
-      (q.ready || q.done ? '<span class="tag ok">ready to hand in</span>' : '') + (q.failed ? '<span class="tag bad">failed</span>' : '') +
-      (q.watch ? '<span class="tag">tracked</span>' : '') + (q.trivial ? '<span class="tag">low level</span>' : '') +
-      (q.grp ? '<span class="tag">group</span>' : '') + (q.dist != null ? `<span class="tag">${nf(q.dist)} yd away</span>` : '') + '</div>';
-    const objs = q.objs && q.objs.length ? q.objs : (q.obj || []).map(t => ({t}));
-    if (objs.length) {
-      h += '<h2 style="margin-left:0">Objectives</h2>';
-      for (const o of objs) {
-        const multi = o.need > 1;
-        h += `<div class="ob"><span class="${o.f ? 'ok' : ''}">${o.f ? '✓ ' : '• '}${e(o.t)}</span>` + (multi ? pbar((o.have || 0) / o.need, o.f ? '#3f8f3a' : '#9a7a2a', `${o.have || 0}/${o.need}`) : '') + '</div>';
-      }
-    }
-    if (q.desc) h += `<h2 style="margin-left:0">Story</h2><div class="desc">${e(q.desc)}</div>`;
-    const rw = q.rw || {};
-    const items = (arr, lab) => arr && arr.length ? `<div class="dim" style="font-size:10px;margin-top:2px">${lab}</div><div class="chips" style="padding:1px 0">` + arr.map(r =>
-      `<span class="chip2">${icn(r.ic, {cls: 'sm', q: r.q, letter: (r.n || '').slice(0, 2), inner: r.c > 1 ? `<span class="n">${r.c}</span>` : ''})}<span class="${r.u === false ? 'dim' : ''}" style="color:${r.u === false ? '' : (Q[r.q] || '')}">${e(r.n)}</span></span>`).join('') + '</div>' : '';
-    const rwHtml = (rw.xp ? `<div>${nf(rw.xp)} experience</div>` : '') + (rw.m ? `<div>${money(rw.m)}</div>` : '') +
-      items(rw.ch, 'Choose one') + items(rw.it, 'You will receive') +
-      (rw.sp && rw.sp.length ? `<div class="chips" style="padding:1px 0">${rw.sp.map(s => `<span class="chip2">${icn(s.ic, {cls: 'sm', letter: (s.n || '').slice(0, 2)})}<span>${e(s.n)}</span></span>`).join('')}</div>` : '');
-    if (rwHtml) h += `<h2 style="margin-left:0">Rewards</h2>${rwHtml}`;
-    const ti = (q.turnin || []).filter(t => t && t.n);
-    if (ti.length) h += `<h2 style="margin-left:0">Turn in</h2>` + ti.map(t => `<div>${e(t.n)} <span class="dim">${[mapName(t.m), t.x != null && `${(t.x * 100).toFixed(0)}, ${(t.y * 100).toFixed(0)}`].filter(Boolean).map(e).join(' · ')}</span></div>`).join('');
-    h += '</div>';
+    const crumb = `<div class="crumb"><button data-a="qback">‹ Back</button><span class="bc"><button data-a="qroot">Quests</button> › ` +
+      (cur ? `<button data-a="qzone" data-v="${e(UI.q.zone)}">${e(UI.q.zone)}</button> › <span>${e(cur[0].title)}</span>` : `<span>${e(UI.q.zone)}</span>`) + '</span></div>';
+    h = crumb + (cur ? questDetail(cur[0]) : groups.get(UI.q.zone).map(([q, i]) => qrow(q, i, UI.q.zone, false)).join(''));
   }
   setHTML(el, h);
 }
