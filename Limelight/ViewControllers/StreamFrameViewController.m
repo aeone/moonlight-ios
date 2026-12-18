@@ -99,7 +99,8 @@ static int gLastRot;
     InstrumentsView *_instruments;
     SCInputSender *_scInput;
     ZoomView *_zoom;
-    SillControlsView *_sill;
+    SillControlsView *_sill;        // the top pane's full page (mode 10), or the panel over the keyboard
+    SillSideBar *_sillBar;          // Windows, Apps, Menu, Mac beside the trackpad
     SystemKeyboardView *_sysKb;
     UISegmentedControl *_control;
 }
@@ -112,9 +113,9 @@ static int gLastRot;
 
 - (UISegmentedControl *)control { return _control; }
 
-// The tabs, left to right. A Mac (Sill) has no Windows helper pages: its own controls take their place.
+// The tabs, left to right. A Mac (Sill) has no Windows helper pages: its controls sit beside the trackpad.
 - (NSArray<NSNumber *> *)tabModes {
-    return [_vc paneIsSill] ? @[@0, @11, @10, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @2, @4, @6, @5, @7];
+    return [_vc paneIsSill] ? @[@0, @11, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @2, @4, @6, @5, @7];
 }
 static NSString *TabIcon(NSInteger m) {
     switch (m) {
@@ -190,7 +191,7 @@ static NSString *TabIcon(NSInteger m) {
         _deck = [[DeckView alloc] initWithFrame:CGRectZero];
         [host addSubview:_deck];
     } else if (_mode == 10 && [vc paneSillSession] != nil) {
-        _sill = [[SillControlsView alloc] initWithSession:[vc paneSillSession]];
+        _sill = [[SillControlsView alloc] initWithSession:[vc paneSillSession] page:0];
         [host addSubview:_sill];
     } else if (_mode == 11) {
         _sysKb = [[SystemKeyboardView alloc] initWithFrame:CGRectZero];
@@ -201,9 +202,38 @@ static NSString *TabIcon(NSInteger m) {
         _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
         [host addSubview:_kb];
         [host addSubview:_trackpad];
+        if ([vc paneSillSession] != nil) {
+            _sillBar = [[SillSideBar alloc] initWithSession:[vc paneSillSession]];
+            __weak CompanionPane *weakSelf = self;
+            _sillBar.onOpen = ^(NSInteger page) { [weakSelf openSillPanel:page]; };
+            [host addSubview:_sillBar];
+        }
     }
     NSUInteger tab = [[self tabModes] indexOfObject:@(_mode)];
     _control.selectedSegmentIndex = tab == NSNotFound ? UISegmentedControlNoSegment : (NSInteger)tab;
+}
+
+// Windows, Apps or Mac: a panel over the keyboard and trackpad until a choice is made or it is closed
+- (void)openSillPanel:(NSInteger)page {
+    SillSession *session = [_vc paneSillSession];
+    if (session == nil) return;
+    if (_sill != nil) { [_sill showWithPage:page]; return; }
+    [_kb releaseAllKeys];
+    _sill = [[SillControlsView alloc] initWithSession:session page:page];
+    __weak CompanionPane *weakSelf = self;
+    _sill.onClose = ^{ [weakSelf closeSillPanel]; };
+    [_vc.view addSubview:_sill];
+    [_vc.view setNeedsLayout];
+    [_vc.view layoutIfNeeded];
+    _sill.alpha = 0;
+    [UIView animateWithDuration:0.18 animations:^{ self->_sill.alpha = 1; }];
+}
+
+- (void)closeSillPanel {
+    SillControlsView *panel = _sill;
+    _sill = nil;
+    [UIView animateWithDuration:0.15 animations:^{ panel.alpha = 0; } completion:^(BOOL done) { [panel removeFromSuperview]; }];
+    [_vc.view setNeedsLayout];
 }
 
 - (void)removeViews {
@@ -220,8 +250,9 @@ static NSString *TabIcon(NSInteger m) {
     [_zoom removeFromSuperview];
     [_prefs removeFromSuperview];
     [_sill removeFromSuperview];
+    [_sillBar removeFromSuperview];
     [_sysKb removeFromSuperview];
-    _sill = nil; _sysKb = nil;
+    _sill = nil; _sillBar = nil; _sysKb = nil;
     _kb = nil; _trackpad = nil; _gamepad = nil; _deck = nil; _instruments = nil; _zoom = nil; _prefs = nil;
 }
 
@@ -232,7 +263,10 @@ static NSString *TabIcon(NSInteger m) {
 }
 
 - (void)chooseMode:(NSInteger)mode {
-    if (mode == _mode && (_kb || _gamepad || _deck || _instruments || _zoom || _prefs || _sill || _sysKb)) return;
+    if (mode == _mode && (_kb || _gamepad || _deck || _instruments || _zoom || _prefs || _sill || _sysKb)) {
+        if (_kb != nil && _sill != nil) [self closeSillPanel];   // the keyboard tab again closes the panel
+        return;
+    }
     [self removeViews];
     _mode = mode;
     [self install];
@@ -262,7 +296,7 @@ static NSString *TabIcon(NSInteger m) {
         [vc place:_gamepad rect:CGRectMake(px, top, w, bottomH)];   // above the page; only its buttons take touches
         return;
     }
-    UIView *alt = _prefs ?: _gamepad ?: _deck ?: _zoom ?: _instruments ?: _sill ?: _sysKb;
+    UIView *alt = _prefs ?: _gamepad ?: _deck ?: _zoom ?: _instruments ?: (_kb == nil ? _sill : nil) ?: _sysKb;
     if (alt != nil) {
         [vc place:alt rect:CGRectMake(px, top, w, bottomH)];
         return;
@@ -272,9 +306,22 @@ static NSString *TabIcon(NSInteger m) {
     BOOL side = w >= 700;
     CGFloat kbW = side ? w - trackW : w;
     CGFloat kbH = side ? bottomH : floor(bottomH * 0.6);
+    // A Mac's four buttons go in a column left of the trackpad, taken from its width
+    CGFloat barW = _sillBar != nil ? 64 : 0;
+    if (side && barW > 0) { kbW -= barW; trackW += barW; }
     [vc place:_kb rect:CGRectMake(px, top, kbW, kbH)];
-    [vc place:_trackpad rect:side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
-                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 4)];
+    CGRect pad = side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
+                      : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 4);
+    if (_sillBar != nil) {
+        [vc place:_sillBar rect:CGRectMake(pad.origin.x, pad.origin.y, barW - 4, pad.size.height)];
+        pad.origin.x += barW;
+        pad.size.width -= barW;
+    }
+    [vc place:_trackpad rect:pad];
+    if (_sill != nil) {
+        [vc place:_sill rect:CGRectMake(px + 4, top + 3, w - 8, bottomH - 6)];
+        [vc.view bringSubviewToFront:_sill];
+    }
 }
 @end
 #endif
