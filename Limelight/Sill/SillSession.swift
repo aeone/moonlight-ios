@@ -87,6 +87,7 @@ import StreamProtocol
         let link = CADisplayLink(target: CursorTick(self), selector: #selector(CursorTick.tick))
         link.add(to: .main, forMode: .common)
         displayLink = link
+        NotificationCenter.default.addObserver(self, selector: #selector(desktopSizeChosen), name: Self.desktopSizeChanged, object: nil)
     }
 
     private func main(_ block: @escaping () -> Void) { DispatchQueue.main.async(execute: block) }
@@ -171,15 +172,56 @@ import StreamProtocol
         }
     }
 
+    // MARK: Virtual Desktop size
+
+    /// The sizes offered for the Virtual Desktop, in Mac points (each made at 2x), as "WxH"; "" fits this screen.
+    @objc public static let desktopSizes = ["", "1280x800", "1440x900", "1512x982", "1680x1050", "1920x1080", "1920x1200", "2560x1440", "2560x1600"]
+    static let desktopSizeKey = "SillDesktopSize"
+
+    /// The size chosen ("" or "WxH"). Sill sizes its Virtual Desktop to the space a device says its picture has (its
+    /// viewport's panel), with no field to ask for a size; so a size chosen here is what this device says it has. Sill
+    /// makes the desktop that size at 2x (no side under 800 points), and fits windows on its Virtual Display to it too.
+    /// The picture is scaled to the stream's area here as always. A Mac takes a new size the next time it makes the
+    /// desktop, or at once while it shows it.
+    @objc public static var desktopSize: String {
+        get { UserDefaults.standard.string(forKey: desktopSizeKey) ?? "" }
+        set {
+            UserDefaults.standard.set(newValue, forKey: desktopSizeKey)
+            NotificationCenter.default.post(name: desktopSizeChanged, object: nil)
+        }
+    }
+    static let desktopSizeChanged = Notification.Name("SillDesktopSizeChanged")
+
+    static func parseSize(_ s: String) -> (Double, Double)? {
+        let p = s.split(separator: "x")
+        guard p.count == 2, let w = Double(p[0]), let h = Double(p[1]), w >= 1, h >= 1 else { return nil }
+        return (w, h)
+    }
+
+    @objc private func desktopSizeChosen() {
+        queue.async { self.sentViewport = nil; self.sendViewportIfChanged() }
+    }
+
     private func sendViewportIfChanged() {
         guard let c = connection, let v = viewport, !ended else { return }
-        if let s = sentViewport, s == v { return }
-        sentViewport = v
+        // A chosen size, turned to the stream area's shape
+        var size = v
+        var chosen = false
+        if var s = Self.parseSize(Self.desktopSize) {
+            if (v.1 > v.0) != (s.1 > s.0) { s = (s.1, s.0) }
+            size = s
+            chosen = true
+        }
+        if let s = sentViewport, s == size { return }
+        sentViewport = size
         let screen = UIScreen.main
         let px = screen.nativeBounds.size
-        let vp = Viewport(width: v.0, height: v.1, scale: nil, localCursor: false, fps: 60,
+        // With a size chosen this device says it is no iPhone, so the Mac takes the size as it is (its iPhone rule
+        // counts the phone's own pixels instead), and that its room is the size (no tap of the controls, so taken at once).
+        let vp = Viewport(width: size.0, height: size.1, scale: nil, localCursor: false, fps: 60,
+                          room: chosen ? ViewportRoom(width: size.0, height: size.1) : nil,
                           screen: ViewportScreen(pixelWidth: Int(px.width), pixelHeight: Int(px.height),
-                                                 scale: Double(screen.scale), phone: UIDevice.current.userInterfaceIdiom == .phone))
+                                                 scale: Double(screen.scale), phone: chosen ? false : UIDevice.current.userInterfaceIdiom == .phone))
         SillHub.send(.viewport, Wire.encode(vp), on: c)
     }
 

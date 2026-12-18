@@ -136,6 +136,7 @@ enum SillMenus {
     private let note = UILabel()
     private let macPage = UIScrollView()
     private var macRows: [SettingRow] = []
+    private let sizeRow = SizeRow()
     private var reloadPending = false
     private var lastWindowsKey = ""
     /// The Windows page's row of apps: All, then each app with a window open. Tapping one shows only its windows.
@@ -207,6 +208,7 @@ enum SillMenus {
             },
         ]
         macRows.forEach { macPage.addSubview($0) }
+        macPage.addSubview(sizeRow)
         macPage.alwaysBounceVertical = true
         addSubview(macPage)
 
@@ -262,10 +264,17 @@ enum SillMenus {
         }
         note.frame = CGRect(x: 16, y: top + 8, width: w - 32, height: 80)
         var y: CGFloat = 4
-        for r in macRows where !r.isHidden {
-            let rh = r.height(for: w - 16)
-            r.frame = CGRect(x: 8, y: y, width: w - 16, height: rh)
-            y += rh + 8
+        for (i, r) in macRows.enumerated() {
+            if !r.isHidden {
+                let rh = r.height(for: w - 16)
+                r.frame = CGRect(x: 8, y: y, width: w - 16, height: rh)
+                y += rh + 8
+            }
+            if i == 1 {   // the size, under the Virtual Desktop's switch
+                let sh = sizeRow.height(for: w - 16)
+                sizeRow.frame = CGRect(x: 8, y: y, width: w - 16, height: sh)
+                y += sh + 8
+            }
         }
         macPage.contentSize = CGSize(width: w, height: y)
     }
@@ -452,6 +461,7 @@ enum SillMenus {
         var vdNote = vd?.note
         if vdNote == nil, let size = vd?.size, vd?.shown == true { vdNote = "Showing at \(size)\(vd?.hz.map { ", \($0) Hz" } ?? "")." }
         macRows[1].set(on: set?.virtualDesktop ?? false, enabled: paired && (vd?.available ?? true), note: vdNote)
+        sizeRow.reload(macHasDesktop: set?.virtualDesktop != nil, now: vd?.size)
         macRows[2].isHidden = set?.directWireless == nil
         macRows[2].set(on: set?.directWireless ?? false, enabled: paired && st?.away == nil,
                        note: paired ? nil : "Only a paired device at home can change it.")
@@ -500,6 +510,66 @@ private final class WindowCell: UICollectionViewCell {
         let b = contentView.bounds
         picture.frame = CGRect(x: 4, y: 4, width: b.width - 8, height: b.height - 26)
         name.frame = CGRect(x: 6, y: b.height - 20, width: b.width - 12, height: 16)
+    }
+}
+
+/// The Virtual Desktop's size: a pop-up of sizes, kept on this device and sent as the space its picture has.
+private final class SizeRow: UIView {
+    private let title = UILabel()
+    private let detail = UILabel()
+    private let picker = UIButton(configuration: .gray())
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = UIColor(white: 0.16, alpha: 1)
+        layer.cornerRadius = 10
+        title.text = "Desktop size"
+        title.font = .systemFont(ofSize: 16, weight: .semibold)
+        title.textColor = .white
+        detail.font = .systemFont(ofSize: 13)
+        detail.textColor = UIColor(white: 0.65, alpha: 1)
+        detail.numberOfLines = 0
+        picker.showsMenuAsPrimaryAction = true
+        picker.changesSelectionAsPrimaryAction = true
+        addSubview(title); addSubview(detail); addSubview(picker)
+        buildMenu()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    private func buildMenu() {
+        let current = SillSession.desktopSize
+        picker.menu = UIMenu(children: SillSession.desktopSizes.map { size in
+            UIAction(title: Self.words(size), state: size == current ? .on : .off) { _ in
+                SillSession.desktopSize = size
+            }
+        })
+    }
+
+    static func words(_ size: String) -> String {
+        guard let (w, h) = SillSession.parseSize(size) else { return "Fit this screen" }
+        return "\(Int(w)) × \(Int(h))"
+    }
+
+    func reload(macHasDesktop: Bool, now: String?) {
+        var text = "Sets the Virtual Desktop, and windows on the Virtual Display, to this size (in Mac points, sharp at 2x). The picture is scaled to fit here. A Mac takes a new size at once while it shows the desktop, else the next time it makes it."
+        if let now, let s = VirtualDesktopState.parse(now) { text += "\nNow: \(s.widthPt) × \(s.heightPt)." }
+        if !macHasDesktop { text += "\nThis Mac's Sill has no Virtual Desktop yet (0.6 or later has it); the size still applies to its Virtual Display." }
+        detail.text = text
+        setNeedsLayout()
+    }
+
+    func height(for w: CGFloat) -> CGFloat {
+        12 + 22 + 2 + detail.sizeThatFits(CGSize(width: w - 24, height: 400)).height + 12
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width
+        title.frame = CGRect(x: 12, y: 12, width: w - 180, height: 22)
+        let pw = min(170, ceil(picker.sizeThatFits(CGSize(width: 200, height: 32)).width))
+        picker.frame = CGRect(x: w - pw - 12, y: 8, width: pw, height: 32)
+        detail.frame = CGRect(x: 12, y: 36, width: w - 24, height: bounds.height - 48)
     }
 }
 
