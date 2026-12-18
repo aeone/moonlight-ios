@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>WoW companion</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -11,10 +11,13 @@
 <div id="tabs">
   <button data-t="map" class="on">Map</button>
   <button data-t="bags">Bags</button>
-  <button data-t="char">Character</button>
-  <button data-t="bar">Actions</button>
-  <button data-t="quests">Quests</button>
+  <button data-t="char">Char</button>
+  <button data-t="bar">Acts</button>
+  <button data-t="quests">Quest</button>
   <button data-t="info">Info</button>
+  <button data-t="party">Party</button>
+  <button data-t="social">Social</button>
+  <button data-t="macros">Macro</button>
   <button data-t="chat">Chat</button>
 </div>
 <div id="off" hidden></div>
@@ -28,6 +31,9 @@
   <section id="t-bar" hidden></section>
   <section id="t-quests" hidden></section>
   <section id="t-info" hidden></section>
+  <section id="t-party" hidden></section>
+  <section id="t-social" hidden></section>
+  <section id="t-macros" hidden></section>
   <section id="t-chat" hidden></section>
 </main>
 <script src="app.js"></script>

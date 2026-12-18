@@ -8,10 +8,11 @@ for Instruments mode in the iOS fork — and for any browser. Writes nothing to 
 
 | route | what |
 |---|---|
-| `/` | the companion page (`web/` next to the script): tabs **Map · Bags · Character · Actions · Quests · Info · Chat** |
-| `/state.json` | merged snapshot: map (rich `collectMap` + the fast position tick with the movement trail `tr`), group-member dots (`grp`, converted world→map), `player`, `bags`, `equipped`, `actionbar` (`hud` layout + `hudS` state merged), `char` (character session parts: who/stats/rep/skills/currency/sets), quests, party, auras, chat, dungeon |
+| `/` | the companion page (`web/` next to the script): tabs **Map · Bags · Char · Acts · Quest · Info · Party · Social · Macro · Chat** (strip scrolls sideways; layout is responsive 340-700 px) |
+| `/state.json` | merged snapshot: map (rich `collectMap` + the fast position tick with the movement trail `tr`), group-member dots (`grp`, converted world→map), `player`, `bags`, `equipped`, `actionbar` (`hud` layout + `hudS` state merged), `equipped` (slots list) + `equippedInfo`, `char` (who/stats/rep/skills/currency/sets/xp; the big `sx`/`str`/`grid` parts are dropped), quests (with id, desc, dist, rewards, turn-in, objectives) + `questMaps`, party + `partyInfo`, auras (with icons), chat (last 250 lines), `social` (parts `friends`/`guild`/`group`/... from WowCompanionSocial) + `socialAges`, dungeon |
 | `/health` | JSON: log path, per-document age, `gameLive` / `loggedOut` — the app can show "helper not reachable / game not running / not logged in" instead of a blank pane |
-| `/raw/<type>.json` | last raw document of a type (`full`, `character` incl. the deep `sx` stats tree, `pos`, `mapart`, …) |
+| `/raw/<type>.json` | last raw document of a type (`full`, `character` incl. the deep `sx` stats tree, `pos`, `mapart`, `social` (merged parts), …) |
+| `/icon/<fileDataID>.jpg` | spell/item icon (404 if unknown); the page falls back to a letter tile |
 
 Part-documents are merged: `full` per key and `full.actionbar` per `hud`/`hudS`; `character` per
 `c` part. Live/logout state: a fresh `beat` (in-fight heartbeat) or fresh auras = live; a newest
@@ -36,10 +37,19 @@ Action-bar cells that carry a TapPad cell id are clickable and call
 — the page never clicks the game itself; the app resolves cell → stream pixel (spec 4.2). Without
 a bridge the taps are inert.
 
+## Tabs
+
+- **Bags / Char / Acts / Info**: icon grids with quality borders and stack counts, tap an item for detail; actions show cooldown sweep, key label, usable/range tint.
+- **Quest**: zone list, then quests, then quest detail (objectives, description, distance, rewards, turn-in). `window.wcBack()` goes one level back (for a native back button).
+- **Party**: members with class colour, level, role, power type, dead/offline; buffs cast on you by others. Says "not in a group" when alone.
+- **Social**: Friends (incl. Battle.net) and Guild, online first, offline behind a toggle. Needs WowCompanionSocial; otherwise says to enable it and /reload.
+- **Macro**: macro cells of the action-bar layers (tappable, same bridge contract) and keybound macro slots. Macro names exist only for hud cells; slots and bodies are not sent, which needs an add-on change.
+- **Chat**: sub-tabs All / Whisper / Party (party+raid) / Guild (guild+officer) / Chan (channel, say, yell, emote, npc) / System (everything else, incl. unknown `ch`) / Combat (placeholder: not available from the add-ons). Sticks to the bottom unless scrolled up; "jump to latest" button.
+
 ## Testing offline (no WoW needed)
 
 ```
-python3 tests/make_testlog.py /tmp/wc-test      # synthetic WCB1 log shaped like the add-ons write
+python3 tests/make_testlog.py /tmp/wc-test      # synthetic WCB1 log incl. social, whisper/party/guild chat, party, rich quests
 python3 wow_helper.py --wow /tmp/wc-test --port 8755 --bind 127.0.0.1
 python3 tests/ticker.py /tmp/wc-test            # optional: simulates walking + live hudS
 ```

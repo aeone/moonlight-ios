@@ -1,18 +1,48 @@
 /* WoW companion — bottom-screen web pane. Talks to wow_helper.py:
-   /state.json (merged snapshot, 1 s poll), /health (10 s poll).
+   /state.json (merged snapshot, 1 s poll), /health (10 s poll), /icon/<fileDataID>.jpg.
    Taps go through the app's input bridge: window.bridge.tap(JSON string) — the page never
-   clicks the game itself (spec 4.2). Without a bridge, taps are inert. */
+   clicks the game itself (spec 4.2). Without a bridge, taps are inert.
+   Layout is responsive from ~340 px (centre column between gamepad halves) to ~700 px. */
 'use strict';
 
 const $ = s => document.querySelector(s);
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const C = {DRUID:'#ff7c0a',PRIEST:'#ffffff',WARRIOR:'#c69b6d',MAGE:'#3fc7eb',ROGUE:'#fff468',
-           HUNTER:'#aad372',PALADIN:'#f48cba',SHAMAN:'#0070dd',WARLOCK:'#8788ee',DEATHKNIGHT:'#c41f3b'};
-const Q = ['#9d9d9d','#ffffff','#1eff00','#0070dd','#a335ee','#ff8000'];   // item quality colours
-const dur = s => s == null ? '' : s < 0 ? '0s' : s >= 3600 ? Math.round(s/3600)+'h' : s >= 60 ? Math.round(s/60)+'m' : s+'s';
+           HUNTER:'#aad372',PALADIN:'#f48cba',SHAMAN:'#0070dd',WARLOCK:'#8788ee',DEATHKNIGHT:'#c41f3b',
+           MONK:'#00ff98',DEMONHUNTER:'#a330c9',EVOKER:'#33937f'};
+const clsCol = c => C[String(c || '').toUpperCase().replace(/\s+/g, '')] || null;
+const Q = ['#9d9d9d','#ffffff','#1eff00','#0070dd','#a335ee','#ff8000','#e6cc80','#00ccff'];   // item quality colours
+const PTC = {MANA:'#4aa3ff',RAGE:'#e0503a',ENERGY:'#f2d24a',FOCUS:'#e8914a',RUNIC_POWER:'#46c8e8',FURY:'#c04cd6',
+             LUNAR_POWER:'#6ab0ff',INSANITY:'#a060d0',MAELSTROM:'#3a7ae0',PAIN:'#d070d0',ESSENCE:'#4ac8b0'};
+const dur = s => s == null ? '' : s < 0 ? '0s' : s >= 3600 ? Math.round(s/3600)+'h' : s >= 60 ? Math.round(s/60)+'m' : Math.round(s)+'s';
+const nf = n => Number(n).toLocaleString('en-US');
 
 let S = null, H = null, tab = 'map', fetchErr = null, fetchedAt = 0;
 window.__wcState = () => S;   // test hook
+// UI state that survives the 1 s re-render
+const UI = {bag: null, eq: null, coll: {rep: 1, sk: 1, cur: 1}, q: {zone: null, id: null},
+            chat: {sub: 'all', stick: true, seen: 0}, soc: {sub: 'friends', off: {}}, au: {}, hide: {}};
+
+// Only touch the DOM when the markup really changed (keeps scroll, selection and image loads calm).
+function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; return true; } return false; }
+
+// ---------------------------------------------------------------- icons
+// <img loading=lazy> over a letter fallback, coloured quality border; a failed load removes the img
+// and remembers the id so the next render does not ask again (the helper answers 404 for unknown ids).
+const BAD = new Set();
+document.addEventListener('error', ev => {
+  const t = ev.target;
+  if (t && t.tagName === 'IMG' && t.dataset && t.dataset.ic) { BAD.add(t.dataset.ic); t.remove(); }
+}, true);
+function icn(id, o = {}) {
+  const ok = /^\d+$/.test(String(id ?? '')) && +id > 0 && !BAD.has(String(id));
+  const bc = o.q != null && Q[o.q] ? Q[o.q] : (o.bc || '#3a3022');
+  const letter = o.letter || '';
+  return `<span class="ic ${o.cls || ''}" style="border-color:${bc}"${o.title ? ` title="${e(o.title)}"` : ''}>` +
+    `<span class="lt">${e(letter)}</span>` +
+    (ok ? `<img loading="lazy" decoding="async" data-ic="${id}" src="icon/${id}.jpg" alt="">` : '') +
+    (o.inner || '') + '</span>';
+}
 
 // ---------------------------------------------------------------- bridge
 function bridgeTap(obj) {
@@ -38,38 +68,71 @@ setInterval(pollState, 1000);
 setInterval(pollHealth, 10000);
 
 // ---------------------------------------------------------------- tabs
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
-  tab = b.dataset.t;
-  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-  for (const id of ['map','bags','char','bar','quests','info','chat'])
-    document.getElementById('t-' + id).hidden = id !== tab;
+const TABS = ['map','bags','char','bar','quests','info','party','social','macros','chat'];
+function showTab(t) {
+  tab = t;
+  document.querySelectorAll('#tabs button').forEach(x => {
+    const on = x.dataset.t === tab; x.classList.toggle('on', on);
+    if (on && x.scrollIntoView) x.scrollIntoView({inline: 'nearest', block: 'nearest'});
+  });
+  for (const id of TABS) document.getElementById('t-' + id).hidden = id !== tab;
+  if (tab === 'chat') { UI.chat.stick = true; }
+  $('main').scrollTop = 0;
   renderTab();
-});
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
 function renderTab() {
   if (!S) return;
   ({map: renderMap, bags: renderBags, char: renderChar, bar: renderBar,
-    quests: renderQuests, info: renderInfo, chat: renderChat}[tab])();
+    quests: renderQuests, info: renderInfo, party: renderParty, social: renderSocial,
+    macros: renderMacros, chat: renderChat}[tab])();
 }
+
+// one delegated click handler: every interactive element carries data-a (action) + data-v
+const ACT = {
+  bag: v => { UI.bag = UI.bag === v ? null : v; },
+  eq: v => { UI.eq = UI.eq === v ? null : v; },
+  coll: v => { UI.coll[v] = !UI.coll[v]; },
+  au: v => { UI.au[v] = !UI.au[v]; },
+  qzone: v => { UI.q = {zone: v, id: null}; $('main').scrollTop = 0; },
+  qopen: v => { UI.q.id = v; $('main').scrollTop = 0; },
+  qback: () => { qBack(); },
+  chsub: v => { UI.chat.sub = v; UI.chat.stick = true; },
+  chjump: () => { UI.chat.stick = true; const l = $('#chlog'); if (l) l.scrollTop = l.scrollHeight; const j = $('#chjump'); if (j) j.hidden = true; },
+  socsub: v => { UI.soc.sub = v; $('main').scrollTop = 0; },
+  socoff: v => { UI.soc.off[v] = !UI.soc.off[v]; },
+  cell: (v, a) => bridgeTap({t: 'castCell', row: a.dataset.row, p: +a.dataset.p,
+                             cell: +a.dataset.cell, id: +a.dataset.id, k: a.dataset.k}),
+};
+document.addEventListener('click', ev => {
+  const a = ev.target.closest && ev.target.closest('[data-a]');
+  if (!a || !ACT[a.dataset.a]) return;
+  ACT[a.dataset.a](a.dataset.v, a);
+  renderTab();
+});
+function qBack() { if (UI.q.id != null) UI.q.id = null; else UI.q.zone = null; $('main').scrollTop = 0; }
+// For a hosting app / gamepad "B": returns true if the page consumed it (quest drill-down).
+window.wcBack = () => { if (tab === 'quests' && (UI.q.zone != null || UI.q.id != null)) { qBack(); renderTab(); return true; } return false; };
 
 // ---------------------------------------------------------------- top bar
 function renderTop() {
   const z = $('#zone'), chip = $('#chip'), off = $('#off'), badges = $('#badges');
-  if (fetchErr) { z.textContent = 'helper not reachable'; chip.textContent = ''; off.hidden = false;
+  if (fetchErr || !S) { z.textContent = 'helper not reachable'; chip.textContent = ''; off.hidden = false;
     off.textContent = 'The helper is not reachable from here. Check it is running on the stream host (port 8744) and the address in the pane gear.'; return; }
   const m = S.map || {};
   const live = S.gameLive, out = S.loggedOut;
   const stale = out || (!live && ((S.ages && (S.ages.beat == null || S.ages.beat > 30) && (S.ages.auras == null || S.ages.auras > 120))));
   document.body.style.opacity = stale ? 0.55 : 1;
-  z.textContent = out ? 'Not in game' : (e(m.zone || '—') + (m.subzone ? ' · ' + e(m.subzone) : '') +
+  z.textContent = out ? 'Not in game' : ((m.zone || '—') + (m.subzone ? ' · ' + m.subzone : '') +
       (m.x != null ? `  ${(m.x*100).toFixed(1)}, ${(m.y*100).toFixed(1)}` : ''));
   const bs = [];
   if (m.indoors) bs.push('indoors');
   if (m.inst) bs.push('instance');
-  if (m.onTaxi) bs.push('in flight');
+  if (m.onTaxi) bs.push('flight');
   if (S.dungeon && S.dungeon.dn) bs.push('⚔ ' + e(S.dungeon.dn));
   badges.innerHTML = bs.map(b => `<span class="dim">· ${b}</span>`).join('');
   chip.innerHTML = out ? '<span class="bad">logged out</span>'
-    : S.gameLive ? '<span class="ok">live</span>' : '<span class="dim">waiting for data…</span>';
+    : S.gameLive ? '<span class="ok">live</span>' : '<span class="dim">waiting…</span>';
   off.hidden = !out;
   off.textContent = out ? 'WoW is not running or logged out — the last data is kept dimmed below.' : '';
 }
@@ -78,9 +141,9 @@ function renderTop() {
 const LAYERS = ['n','lt','rt','lr','fr','ho','sc'];
 function renderMap() {
   const cv = $('#map'), wrap = $('#mapwrap');
-  const availW = wrap.clientWidth || 600;
-  const availH = Math.max(160, window.innerHeight - 130);
-  let w = Math.min(availW - 8, availH * 1.5);
+  const availW = wrap.clientWidth || 340;
+  const availH = Math.max(140, window.innerHeight - 62);
+  let w = Math.min(availW - 4, availH * 1.5);
   let hgt = w / 1.5;                                   // zone maps are exactly 3:2
   const dpr = window.devicePixelRatio || 1;
   cv.style.width = w + 'px'; cv.style.height = hgt + 'px';
@@ -199,193 +262,515 @@ function renderMap() {
   $('#mapfoot').textContent = foot.join(' · ');
 }
 
+// ---------------------------------------------------------------- shared bits
+const money = m => {
+  const g = Math.floor(m / 10000), s = Math.floor((m % 10000) / 100), c = m % 100;
+  return (g ? `${nf(g)}<span style="color:#f2c75c">g</span> ` : '') + (g || s ? `${s}<span style="color:#c0c0c0">s</span> ` : '') +
+         `${c}<span style="color:#b87333">c</span>`;
+};
+const pbar = (frac, col, txt) => `<div class="pb"><i style="width:${Math.max(0, Math.min(1, frac)) * 100}%;background:${col}"></i><span>${e(txt || '')}</span></div>`;
+const word = s => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+const gameNow = () => { const g = S && S.actionbar && S.actionbar.hudS && S.actionbar.hudS.g;
+  return g != null ? g + (S.barAge || 0) + (Date.now() - fetchedAt) / 1000 : null; };
+// name -> class file, from every list that knows both (party, social) — colours chat speakers
+function classOf(name) {
+  if (!name || !S) return null;
+  const k = String(name).split('-')[0];
+  if (!classOf.m || classOf.t !== fetchedAt) {
+    const m = new Map(); classOf.t = fetchedAt; classOf.m = m;
+    for (const x of (S.party || [])) if (x.n && x.c) m.set(x.n.split('-')[0], x.c);
+    const so = S.social || {};
+    for (const part of ['group', 'friends', 'guild'])
+      for (const x of ((so[part] && so[part].list) || [])) { const n = x.n; if (n && x.cls) m.set(n.split('-')[0], x.cls); }
+    for (const x of ((so.friends && so.friends.bn) || [])) if (x.char && x.cls) m.set(x.char, x.cls);
+    for (const l of (S.chat || [])) if (l.who && l.cls && !m.has(l.who)) m.set(l.who.split('-')[0], l.cls);
+  }
+  return classOf.m.get(k) || null;
+}
+
 // ---------------------------------------------------------------- bags tab
 function renderBags() {
   const el = $('#t-bags'), b = S.bags;
-  if (!b) { el.innerHTML = '<div class="row dim">no bag data yet — enable the WowCompanion core add-on (T1/P0)</div>'; return; }
-  const money = (S.player && S.player.money) || 0;
-  const g = Math.floor(money / 10000), s = Math.floor((money % 10000) / 100), cop = money % 100;
-  let html = `<h2>Bags ${b.total - b.free}/${b.total}</h2><div id="money">`;
-  if (g + s + cop > 0) html += `${g} <span style="color:#c9c2b6">g</span> ${s} <span style="color:#c0c0c0">s</span> ${cop} <span style="color:#b87333">c</span>`;
-  html += '</div>';
-  const items = b.items || [];
+  if (!b) { setHTML(el, '<div class="empty">no bag data yet — enable the WowCompanion core add-on and /reload</div>'); return; }
+  const mny = (S.player && S.player.money) || 0;
   const byBag = {};
-  for (const it of items) (byBag[it.bag ?? 0] = byBag[it.bag ?? 0] || []).push(it);
+  for (const it of (b.items || [])) (byBag[it.bag ?? 0] = byBag[it.bag ?? 0] || []).push(it);
+  let sel = null;
+  let grid = '<div class="grid">';
   for (const bag of (b.bags || [])) {
-    const its = (byBag[bag.bag] || []).sort((x, y) => (x.slot ?? 0) - (y.slot ?? 0));
-    html += `<div class="baghead">${e(bag.name || ('Bag ' + bag.bag))} · ${bag.slots - (bag.free ?? 0)}/${bag.slots}</div><div class="g">`;
-    for (const it of its) {
-      const marks = (it.quest ? '<b class="q">!</b>' : '') + (it.locked ? '<b class="l">⚿</b>' : '') + (it.bound ? '<b class="l">∞</b>' : '');
-      html += `<div class="it" style="border-color:${Q[it.quality] || '#3a3022'}" title="${e(it.name || '#' + it.id)}${it.ilvl ? ' · ilvl ' + it.ilvl : ''}${it.itype ? ' · ' + e(it.itype) + (it.isub ? ' / ' + e(it.isub) : '') : ''}">` +
-              marks + e((it.name || '#' + it.id).slice(0, 13)) + (it.count > 1 ? `<i>${it.count}</i>` : '') + '</div>';
+    const its = byBag[bag.bag] || [];
+    const bySlot = new Map(its.map(i => [i.slot, i]));
+    const zero = bySlot.has(0);
+    grid += `<div class="bh">${e(bag.name || (bag.bag === 0 ? 'Backpack' : 'Bag ' + bag.bag))} · ${bag.slots - (bag.free ?? 0)}/${bag.slots}</div>`;
+    for (let s = zero ? 0 : 1; s < (zero ? bag.slots : bag.slots + 1); s++) {
+      const it = bySlot.get(s), key = bag.bag + ':' + s;
+      if (!it) { grid += '<span class="ic e"><span class="lt"></span></span>'; continue; }
+      if (UI.bag === key) sel = it;
+      const marks = (it.quest ? '<span class="tl q">!</span>' : '') + (it.locked ? '<span class="tl l">⚿</span>' : '');
+      const nm = it.name || ('#' + it.id);
+      grid += `<span data-a="bag" data-v="${key}" title="${e(nm)}">` + icn(it.icon, {q: it.quality, letter: nm.slice(0, 3),
+        cls: UI.bag === key ? 'sel' : '', inner: marks + (it.count > 1 ? `<span class="n">${it.count}</span>` : '')}) + '</span>';
     }
-    html += '</div>';
   }
-  el.innerHTML = html;
+  grid += '</div>';
+  let det = '<div class="detail"><span class="hint">tap an item for details</span></div>';
+  if (sel) {
+    const nm = sel.name || ('#' + sel.id);
+    const flags = [sel.bound && 'bound', sel.quest && 'quest item', sel.locked && 'locked', sel.use && 'use', sel.readable && 'readable', sel.noValue && 'no sell value'].filter(Boolean);
+    det = `<div class="detail">${icn(sel.icon, {q: sel.quality, letter: nm.slice(0, 3)})}<div class="tx">` +
+      `<div><b style="color:${Q[sel.quality] || '#e8dcc0'}">${e(nm)}</b>${sel.count > 1 ? ` <span class="dim">×${sel.count}</span>` : ''}</div>` +
+      `<div class="dim">${[sel.ilvl && 'ilvl ' + sel.ilvl, sel.itype && (sel.itype + (sel.isub && sel.isub !== sel.itype ? ' / ' + sel.isub : '')), 'id ' + sel.id].filter(Boolean).map(e).join(' · ')}</div>` +
+      (flags.length ? `<div class="dim">${flags.map(e).join(' · ')}</div>` : '') + '</div></div>';
+  }
+  setHTML(el, `<div class="bar"><span class="t">Bags ${b.total - b.free}/${b.total}</span><span>${money(mny)}</span></div>` + det + grid);
 }
 
 // ---------------------------------------------------------------- character tab
+const SLOT_ORDER = [1,2,3,15,5,4,19,9,10,6,7,8,11,12,13,14,16,17,18,0];
+const SLOT_ABBR = {1:'Hd',2:'Nk',3:'Sh',15:'Bk',5:'Ch',4:'Sr',19:'Tb',9:'Wr',10:'Hn',6:'Wa',7:'Lg',8:'Ft',11:'R1',12:'R2',13:'T1',14:'T2',16:'MH',17:'OH',18:'Rg',0:'Am'};
+const REPCOL = ['','#c0392b','#d9541e','#e08a1e','#d6c43a','#3fae3f','#2fae7a','#3f9fd0','#9b59e0'];
 function renderChar() {
-  const el = $('#t-char');
-  const who = (S.char && S.char.who) || {};
-  const pl = S.player || {};
+  const el = $('#t-char'), ch = S.char || {};
+  const who = ch.who || {}, pl = S.player || {};
   const name = who.name || pl.name || '—';
   const cls = who.cls || pl.class || '';
   const lvl = who.lvl || pl.level || '';
-  const clsColor = C[(who.clsFile || cls || '').toUpperCase()] || '#f2c75c';
-  let html = `<div id="theader"><div class="who" style="color:${clsColor}">${e(who.title || name)}</div>` +
-    `<div class="dim">${[lvl && (lvl + ' ' + (who.spec || '')), cls, who.race, who.faction].filter(x => x && String(x).trim()).map(e).join(' · ')}</div>` +
-    `<div class="dim">${pl.hpMax ? 'HP ' + pl.hpMax : ''}${pl.powerMax ? ' · Power ' + pl.powerMax : ''}${(who.elvl && who.elvl !== lvl) ? ' · effective ' + who.elvl : ''}</div></div>`;
+  const cc = clsCol(who.clsFile || cls) || '#f2c75c';
+  const info = S.equippedInfo || {};
+  const bits = [lvl && ('Lv ' + lvl), who.race, cls, who.faction].filter(x => x && String(x).trim());
+  let h = `<div id="theader"><div class="who" style="color:${cc}">${e(who.title || name)}</div>` +
+    `<div class="dim">${bits.map(e).join(' · ')}</div>` +
+    `<div class="dim">${[pl.hpMax && 'HP ' + nf(pl.hpMax), pl.powerMax && 'Power ' + nf(pl.powerMax), info.ilvl && 'avg ilvl ' + Number(info.ilvl).toFixed(1),
+        (who.elvl && who.elvl !== lvl) && 'effective ' + who.elvl].filter(Boolean).map(e).join(' · ')}</div>`;
+  const xp = ch.xp;
+  if (xp && xp.max) h += pbar(xp.cur / xp.max, '#7a4fd0', `XP ${nf(xp.cur)} / ${nf(xp.max)}` + (xp.rest ? ` · rested ${nf(xp.rest)}` : '') + (xp.resting ? ' (resting)' : ''));
+  h += '</div>';
 
+  // equipment: icon grid in paper-doll order, tap for the item
   const eq = S.equipped;
+  let selEq = null;
   if (eq && eq.length) {
-    html += '<h2>Equipment</h2><div id="doll">';
-    for (const row of eq) {
-      const q = Q[row.quality] || '';
-      const item = row.item || '';   // row.name is the SLOT name, row.item the item worn
-      const cls2 = row.alert === 2 ? 'bad' : row.alert === 1 ? 'q' : '';
-      const extra = [row.ilvl && ('i' + row.ilvl), row.dur != null && (row.dur + '%'), row.use && '✦'].filter(Boolean).join(' ');
-      html += `<div class="slot"><span class="sn">${e(row.name || ('slot ' + row.slot))}</span>` +
-              `<span class="item ${cls2}" style="${q ? 'color:' + q : 'color:#4a4438'}">${e(item || '—')}</span>` +
-              `<span class="dim">${e(extra)}</span></div>`;
+    const ord = s => { const i = SLOT_ORDER.indexOf(s.slot); return i < 0 ? 99 : i; };
+    h += '<h2>Equipment</h2><div class="grid">';
+    for (const r of [...eq].sort((a, b) => ord(a) - ord(b))) {
+      const filled = !!(r.item || r.id);
+      if (UI.eq === r.slot) selEq = r;
+      let inner = '';
+      if (filled && r.ilvl) inner += `<span class="tl">${r.ilvl}</span>`;
+      if (filled && r.dur != null && r.dur < 100) inner += `<span class="db"><i style="width:${r.dur}%;background:${r.dur < 25 ? '#e06b5a' : r.dur < 60 ? '#f2c75c' : '#5ec85e'}"></i></span>`;
+      h += `<span data-a="eq" data-v="${r.slot}" title="${e(r.name || '')}">` + (filled
+        ? icn(r.icon, {q: r.quality, bc: r.alert === 2 ? '#e06b5a' : null, letter: (r.item || '').slice(0, 3), inner, cls: UI.eq === r.slot ? 'sel' : ''})
+        : `<span class="ic e ${UI.eq === r.slot ? 'sel' : ''}"><span class="lt">${SLOT_ABBR[r.slot] ?? e((r.name || '').slice(0, 2))}</span></span>`) + '</span>';
     }
-    html += '</div>';
-  } else html += '<div class="row dim">no equipment data yet</div>';
+    h += '</div>';
+    if (selEq) {
+      const r = selEq;
+      const tip = (r.tip || []).slice(1, 13).map(t => `<div style="color:#${/^[0-9a-f]{6}$/i.test(t.c || '') ? t.c : 'c9bfa6'}">${e(t.t)}${t.r ? ` <span class="dim">${e(t.r)}</span>` : ''}</div>`).join('');
+      h += `<div class="detail">${r.item ? icn(r.icon, {q: r.quality, letter: r.item.slice(0, 3)}) : ''}<div class="tx">` +
+        (r.item ? `<div><b style="color:${Q[r.quality] || '#e8dcc0'}">${e(r.item)}</b> <span class="dim">${e(r.name || '')}</span></div>` +
+          `<div class="dim">${[r.ilvl && 'ilvl ' + r.ilvl, r.dur != null && 'durability ' + r.dur + '%'].filter(Boolean).join(' · ')}</div>` +
+          `<div class="tip">${tip || (r.stats || []).map(s => `<div>${s.v > 0 ? '+' : ''}${s.v} ${e(s.n)}</div>`).join('')}</div>`
+          : `<div class="dim">${e(r.name || 'slot')} — empty</div>`) + '</div></div>';
+    }
+  } else h += '<div class="empty">no equipment data yet</div>';
 
-  const st = S.char && S.char.st;
+  // statistics: compact cards
+  const st = ch.st;
   if (st && st.length) {
-    html += '<h2>Statistics</h2><div class="statsec">';
+    h += '<h2>Statistics</h2><div class="cards">';
     for (const sec of st) {
-      html += `<h3>${e(sec.h || '')}</h3>`;
-      for (const r of (sec.r || [])) html += `<div class="row"><span>${e(r.k)}</span><span>${e(r.v)}</span></div>`;
+      h += `<div class="card"><h3>${e(sec.h || '')}</h3>`;
+      for (const r of (sec.r || [])) h += `<div class="kv"><span>${e(String(r.l || word(r.k)).replace(/:$/, ''))}</span><b>${e(r.v)}</b></div>`;
+      h += '</div>';
     }
-    html += '</div>';
+    h += '</div>';
   }
-  const rep = S.char && S.char.rep, sk = S.char && S.char.sk, cur = S.char && S.char.cur;
-  for (const [title, part] of [['Reputation', rep], ['Skills', sk], ['Currency', cur]]) {
-    if (!part) continue;
-    html += `<h2>${title}</h2>`;
-    const list = Array.isArray(part) ? part : (part.l || part.list || []);
-    for (const x of list) {
-      const n = x.n || x.name || x.k, v = x.v != null ? x.v : (x.max != null ? `${x.v ?? 0}/${x.max}` : x.level);
-      html += `<div class="row"><span>${e(n ?? '')}</span><span class="dim">${e(v ?? '')}</span></div>`;
+  // reputation / skills / currency: collapsible, bars in a multi-column grid
+  const sec = (id, title, count, body) => `<h2 class="tg ${UI.coll[id] ? 'c' : ''}" data-a="coll" data-v="${id}">${title} <span class="dim">${count}</span></h2>` + (UI.coll[id] ? '' : body);
+  if (ch.rep) {
+    let b = '<div class="cards">', n = 0;
+    for (const r of ch.rep) {
+      if (r.h || !r.bar) { if (r.h) b += `<div class="rph">${e(r.n)}</div>`; continue; }
+      n++;
+      b += `<div class="rp"><div class="nm"><span>${e(r.n)}</span><span class="dim">${e(r.bar.st || '')}</span></div>` +
+           pbar(r.bar.max ? r.bar.cur / r.bar.max : 0, REPCOL[r.bar.col] || '#888', r.bar.p) + '</div>';
+    }
+    h += sec('rep', 'Reputation', n, b + '</div>');
+  }
+  if (ch.sk) {
+    let b = '<div class="cards">', n = 0;
+    for (const r of ch.sk) {
+      if (r.h) { b += `<div class="rph">${e(r.n)}</div>`; continue; }
+      if (r.rank == null && !r.bt) continue;
+      n++;
+      b += `<div class="rp"><div class="nm"><span>${e(r.n)}</span></div>` + pbar(r.max ? r.rank / r.max : 0, '#9a7a2a', r.bt || (r.rank + (r.max ? ' / ' + r.max : ''))) + '</div>';
+    }
+    h += sec('sk', 'Skills', n, b + '</div>');
+  }
+  if (ch.cur) {
+    const list = Array.isArray(ch.cur) ? ch.cur : (ch.cur.l || ch.cur.list || []);
+    if (list.length) {
+      const b = '<div class="cards">' + list.filter(x => !x.h).map(x => `<div class="kv"><span>${e(x.n || x.name || '')}</span><b>${e(x.v ?? x.q ?? x.cnt ?? x.count ?? x.quantity ?? '')}</b></div>`).join('') + '</div>';
+      h += sec('cur', 'Currency', list.length, b);
     }
   }
-  if (!S.char) html += '<div class="row dim">no character document yet — enable WowCompanionCharacter</div>';
-  el.innerHTML = html;
+  if (ch.sets && ch.sets.length)
+    h += '<h2>Equipment sets</h2><div class="chips">' + ch.sets.map(s => `<span class="chip2">${icn(s.icon, {cls: 'xs', letter: (s.n || '').slice(0, 1)})}<span class="${s.eq ? 'ok' : ''}">${e(s.n)}${s.lost ? ` <span class="bad">−${s.lost}</span>` : ''}</span></span>`).join('') + '</div>';
+  if (!S.char) h += '<div class="empty">no character document yet — enable WowCompanionCharacter</div>';
+  setHTML(el, h);
 }
 
 // ---------------------------------------------------------------- action bar tab
+const LAYER_NAME = {n: 'Main', lt: 'Left trigger', rt: 'Right trigger', lr: 'Both triggers', fr: 'Friendly target', ho: 'Hostile target', sc: 'Shortcuts'};
+// one tappable gamepad-layer cell (shared by Actions and Macros): carries the bridge.tap contract
+function cellHTML(k, j, b, s, gNow) {
+  b = b || {}; s = s || {};
+  let sweep = '', cdt = '';
+  const cd = s.cd === 1;
+  if (cd && s.st != null && s.du > 0 && gNow != null) {
+    const left = s.st + s.du - gNow;
+    if (left > 0) sweep = `<span class="sweep" style="height:${Math.min(100, left / s.du * 100).toFixed(0)}%"></span>`;
+  }
+  if (s.ch >= 0 && s.cnt >= 0) cdt = `<span class="n">${s.cnt}${s.ch > 1 ? '/' + s.ch : ''}</span>`;
+  if (cd) {
+    const left = (s.st != null && s.du > 0 && gNow != null) ? Math.max(0, s.st + s.du - gNow) : null;
+    if (left != null && left > 0.5) cdt += `<span class="cd">${left >= 60 ? Math.ceil(left / 60) + 'm' : Math.ceil(left)}</span>`;
+  }
+  const empty = !b.k && !b.id && !b.n;
+  const cls = ['cell']
+    .concat(empty ? 'off' : [])
+    .concat(s.u === 0 && !empty ? 'dis' : [])
+    .concat(s.m ? 'mana' : [])
+    .concat(s.r === 0 ? 'range' : [])
+    .concat(s.eq ? 'eq' : [])
+    .concat(b.c >= 0 ? 'tap' : []).join(' ');
+  const label = b.n || b.fx || (b.k && b.k !== 'fixed' ? b.k : '') || '';
+  const tapAttr = b.c >= 0 ? ` data-a="cell" data-row="${k}" data-p="${b.p ?? (j + 1)}" data-cell="${b.c}" data-id="${b.id || ''}" data-k="${e(b.k || '')}"` : '';
+  return `<span${tapAttr} title="${e(b.n || b.fx || b.k || '')}">` + icn(b.i, {cls, letter: label.slice(0, 7), inner: sweep + cdt}) + '</span>';
+}
 function renderBar() {
   const el = $('#t-bar');
   const ab = S.actionbar || {};
-  const hud = ab.hud, hudS = ab.hudS;
-  if (!hud && !hudS) { el.innerHTML = '<div class="row dim">no action bar data yet — enable the WowCompanion core add-on</div>'; return; }
-  const gNow = hudS && hudS.g != null ? hudS.g + (S.barAge || 0) + (Date.now() - fetchedAt) / 1000 : null;
-  let html = '';
-
-  // cast bar
+  const hud = ab.hud, hudS = ab.hudS, slots = ab.slots;
+  if (!hud && !hudS && !slots) { setHTML(el, '<div class="empty">no action bar data yet — enable the WowCompanion core add-on and /reload</div>'); return; }
+  const gNow = gameNow();
+  let h = '';
   const cs = hudS && hudS.cs;
-  if (cs && cs.s != null && cs.e != null && gNow != null) {
+  if (cs && cs.s != null && cs.e != null && gNow != null && gNow < cs.e + 0.5) {
     const p = Math.max(0, Math.min(1, (gNow - cs.s) / Math.max(0.01, cs.e - cs.s)));
-    html += `<div id="castbar"><div class="fill" style="width:${(p*100).toFixed(0)}%"></div>` +
-            `<div class="lbl">${e(cs.nm || '')}${cs.k === 'h' ? ' (channel)' : ''}</div></div>`;
-  } else html += '<div id="castbar" hidden></div>';
-  // gcd strip
+    h += `<div id="castbar"><div class="fill" style="width:${(p*100).toFixed(0)}%"></div><div class="lbl">${e(cs.nm || '')}${cs.k === 'h' ? ' (channel)' : ''}</div></div>`;
+  }
   const gd = hudS && hudS.gd;
   if (gd && gd.s != null && gd.d > 0 && gNow != null) {
     const p = Math.max(0, Math.min(1, 1 - (gd.s + gd.d - gNow) / gd.d));
-    html += `<div id="gcdline"><div class="fill" style="width:${(p*100).toFixed(0)}%"></div></div>`;
+    h += `<div id="gcdline"><div class="fill" style="width:${(p*100).toFixed(0)}%"></div></div>`;
   }
   const meta = [];
-  if (hudS) {
-    if (hudS.aa) meta.push('auto-attack');
-    if (hudS.bu === 0) meta.push('bars unusable');
-    if (hudS.sw) meta.push('swinging');
-  }
+  if (hudS) { if (hudS.aa) meta.push('auto-attack'); if (hudS.bu === 0) meta.push('bars unusable'); if (hudS.sw) meta.push('swinging'); if (ab.combat) meta.push('in combat'); }
   if (hud && hud.ov) for (const k of LAYERS) if (hud.ov[k]) meta.push('overlay ' + hud.ov[k]);
-  html += `<div id="barmeta">${meta.map(m => e(m)).join(' · ')}</div>`;
+  if (meta.length) h += `<div id="barmeta">${meta.map(e).join(' · ')}</div>`;
+
+  // the keybound action bar (flat slots: icon, key, usable, range, cooldown) — display only
+  if (slots && slots.length) {
+    h += `<div class="layer"><h4>Action bar${ab.page ? ' · page ' + ab.page : ''} <span class="dim">(display only)</span></h4><div class="cells">`;
+    for (const s of slots) {
+      let sweep = '', cdt = '';
+      if (s.cdDur > 0 && gNow != null) {
+        const left = s.cdStart + s.cdDur - gNow;
+        if (left > 0) { sweep = `<span class="sweep" style="height:${Math.min(100, left / s.cdDur * 100).toFixed(0)}%"></span>`;
+          if (left > 0.5) cdt = `<span class="cd">${left >= 60 ? Math.ceil(left / 60) + 'm' : Math.ceil(left)}</span>`; }
+      }
+      if (s.charges > 1) cdt += `<span class="n">${s.charges}</span>`;
+      const cls = ['cell'].concat(s.usable === false ? 'dis' : []).concat(s.range === 0 || s.range === false ? 'range' : []).join(' ');
+      h += `<span title="${e(s.name || s.kind || '')}">` + icn(s.icon, {cls, letter: (s.name || s.kind || '').slice(0, 7),
+        inner: (s.key ? `<span class="kb">${e(s.key)}</span>` : '') + sweep + cdt}) + '</span>';
+    }
+    h += '</div></div>';
+  }
 
   const L = hud && hud.L, SL = hudS && hudS.L;
-  for (let li = 0; li < LAYERS.length; li++) {
-    const k = LAYERS[li];
+  for (const k of LAYERS) {
     const cells = L && L[k], states = SL && SL[k];
-    if (!cells || !cells.length) continue;
-    const head = (hud.ov && hud.ov[k]) ? `${k} · ${hud.ov[k]}` : k;
-    html += `<div class="layer"><h4>${e(head)}</h4><div class="cells">`;
-    for (let j = 0; j < cells.length; j++) {
-      const b = cells[j] || {}, s = (states && states[j]) || {};
-      let sweep = '', cdtxt = '';
-      const cd = s.cd === 1;
-      if (cd && s.st != null && s.du > 0 && gNow != null) {
-        const left = s.st + s.du - gNow;
-        if (left > 0) sweep = `<div class="sweep" style="height:${Math.min(100, left / s.du * 100).toFixed(0)}%"></div>`;
-      }
-      if (s.ch >= 0 && s.cnt >= 0) cdtxt = `<span class="cdtxt">${s.cnt}${s.ch > 1 ? '/' + s.ch : ''}</span>`;
-      else if (cd) {
-        const left = (s.st != null && s.du > 0 && gNow != null) ? Math.max(0, s.st + s.du - gNow) : null;
-        cdtxt = `<span class="cdtxt">${left != null && left > 0.5 ? Math.ceil(left) : ''}</span>`;
-      }
-      const cls = ['cell']
-        .concat(s.u === 0 ? 'dis' : [])
-        .concat(s.m ? 'mana' : [])
-        .concat(s.r === 0 ? 'range' : [])
-        .concat(s.eq ? 'eq' : [])
-        .concat(b.c >= 0 ? 'tap' : []).join(' ');
-      const label = b.n || (b.k ? b.k : '·');
-      html += `<div class="${cls}" data-row="${k}" data-p="${b.p ?? (j+1)}" data-cell="${b.c}" data-id="${b.id || ''}" data-k="${e(b.k || '')}">` +
-              `<div class="nm">${e(label)}</div>${cdtxt}${sweep}<span class="kd">${e(b.k || '')}</span></div>`;
-    }
-    html += '</div></div>';
+    if (!cells || !cells.length || !cells.some(c => c && (c.k || c.id || c.n))) continue;
+    const head = LAYER_NAME[k] + ((hud.ov && hud.ov[k]) ? ' · ' + hud.ov[k] : '');
+    h += `<div class="layer"><h4 title="${k}">${e(head)}</h4><div class="cells">`;
+    for (let j = 0; j < cells.length; j++) h += cellHTML(k, j, cells[j], states && states[j], gNow);
+    h += '</div></div>';
   }
-  el.innerHTML = html;
-  // taps through the bridge (spec 4.2): the page itself never clicks the game
-  el.querySelectorAll('.cell.tap').forEach(cell => cell.onclick = () => {
-    bridgeTap({t: 'castCell', row: cell.dataset.row, p: +cell.dataset.p,
-               cell: +cell.dataset.cell, id: +cell.dataset.id, k: cell.dataset.k});
-  });
+  setHTML(el, h || '<div class="empty">no action bar layout yet</div>');
 }
 
-// ---------------------------------------------------------------- quests tab
+// ---------------------------------------------------------------- macros tab
+// The add-ons send no macro NAME or BODY for the keybound bar (only kind=='macro' slots with icon/key/usable).
+// The gamepad layer layout (hud) does carry the macro's name and a cell id, so those are tappable.
+function renderMacros() {
+  const el = $('#t-macros');
+  const ab = S.actionbar || {};
+  const hud = ab.hud, hudS = ab.hudS, L = hud && hud.L, SL = hudS && hudS.L;
+  const gNow = gameNow();
+  let h = '', n = 0;
+  if (L) for (const k of LAYERS) {
+    const cells = L[k] || [];
+    const idx = cells.map((c, j) => [c, j]).filter(([c]) => c && c.k === 'macro');
+    if (!idx.length) continue;
+    n += idx.length;
+    h += `<div class="layer"><h4 title="${k}">${e(LAYER_NAME[k])}</h4><div class="cells">` +
+      idx.map(([c, j]) => `<span class="mc">${cellHTML(k, j, c, SL && SL[k] && SL[k][j], gNow)}</span>`).join('') + '</div></div>';
+  }
+  const ms = (ab.slots || []).filter(s => s.kind === 'macro');
+  if (ms.length) {
+    n += ms.length;
+    h += '<div class="layer"><h4>Action bar slots <span class="dim">(display only)</span></h4><div class="cells">' + ms.map(s =>
+      `<span title="macro slot ${s.slot}">` + icn(s.icon, {cls: 'cell' + (s.usable === false ? ' dis' : ''), letter: 'M' + s.slot,
+        inner: s.key ? `<span class="kb">${e(s.key)}</span>` : ''}) + '</span>').join('') + '</div></div>';
+  }
+  if (!n) h = '<div class="empty">no macros on the bars yet' + (ab.slots || L ? '' : ' — no action bar data (enable the core add-on and /reload)') + '</div>';
+  h += '<div class="note">Macro names and bodies are not sent by the add-ons for the keybound bar; the names above come from the gamepad layout only. Showing bodies needs an add-on change.</div>';
+  setHTML(el, h);
+}
+
+// ---------------------------------------------------------------- info tab (auras)
+const DISP = {Magic: '#3f9fd0', Curse: '#a050d0', Disease: '#a07a30', Poison: '#3fae3f'};
+function auraRow(x, kind, i) {
+  const key = kind + ':' + (x.sp || x.n || i);
+  const left = x.left == null ? null : x.left - Math.round(S.aurasAge || 0) - (Date.now() - fetchedAt) / 1000;
+  const open = UI.au[key];
+  const bc = kind === 'd' ? (DISP[x.t] || '#a33a2a') : (x.me ? '#3f6f3a' : '#3a3022');
+  return `<div class="au ${open ? 'open' : ''}" data-a="au" data-v="${e(key)}">` +
+    icn(x.i, {cls: 'sm', bc, letter: (x.n || '').slice(0, 2), inner: x.s > 1 ? `<span class="n">${x.s}</span>` : ''}) +
+    `<div class="tx"><div class="${kind === 'd' ? 'bad' : ''}">${e(x.n)}</div>` +
+    (open ? (x.tip || []).map(t => `<div class="auhelp">${e(t)}</div>`).join('') : '') + '</div>' +
+    `<span class="tm">${left == null ? '' : dur(left)}</span></div>`;
+}
+function renderInfo() {
+  const el = $('#t-info');
+  const bu = S.buffs || [], db = S.debuffs || [];
+  let h = `<h2>Debuffs <span class="dim">${db.length}</span></h2>` + (db.length ? `<div class="auras">${db.map((x, i) => auraRow(x, 'd', i)).join('')}</div>` : '<div class="empty">none</div>');
+  h += `<h2>Buffs <span class="dim">${bu.length}</span></h2>` + (bu.length ? `<div class="auras">${bu.map((x, i) => auraRow(x, 'b', i)).join('')}</div>` : '<div class="empty">none</div>');
+  if (S.dungeon) h += `<h2>Dungeon</h2><div class="row"><span>${e(S.dungeon.dn || '')}</span><span class="dim">${(S.dungeon.k || []).map(kk => e(kk.n)).join(', ')}</span></div>`;
+  h += '<div class="note">tap an aura for its description · green border = cast by you · debuff border = dispel type</div>';
+  setHTML(el, h);
+}
+
+// ---------------------------------------------------------------- quests tab (zones > quests > quest)
+function qKey(q, i) { return String(q.id ?? q.title ?? i); }
 function renderQuests() {
   const el = $('#t-quests');
   const qs = S.quests || [];
-  el.innerHTML = qs.length ? qs.map(q =>
-    `<div class="q"><b class="${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</b>` +
-    ` <span class="dim">${q.lv || ''}${q.zone ? ' · ' + e(q.zone) : ''}</span>` +
-    (q.ready ? ' <span class="ok">ready</span>' : q.done ? ' <span class="ok">complete</span>' : '') +
-    (q.obj || []).map(o => `<div class="o">${e(o)}</div>`).join('') + '</div>').join('')
-    : '<div class="row dim">no quests — enable WowCompanionQuests (P0)</div>';
-  if (S.questFocus) {
-    const f = typeof S.questFocus === 'object' ? (S.questFocus.title || S.questFocus.q || '') : S.questFocus;
-    $('#t-quests').insertAdjacentHTML('beforeend', `<div class="row dim">focused: ${e(f)}</div>`);
+  if (!qs.length) { setHTML(el, '<div class="empty">no quests — enable WowCompanionQuests and /reload</div>'); return; }
+  const plvl = (S.player && S.player.level) || 0;
+  const diff = lv => { const d = lv - plvl; return !plvl || !lv ? '#e8dcc0' : d <= -6 ? '#9d9d9d' : d <= -3 ? '#5ec85e' : d <= 2 ? '#f2d24a' : d <= 4 ? '#ff9a3a' : '#e06b5a'; };
+  const groups = new Map();
+  qs.forEach((q, i) => { const z = q.zone || 'Other'; if (!groups.has(z)) groups.set(z, []); groups.get(z).push([q, i]); });
+  // leave a drill-down whose target no longer exists (quest handed in, zone emptied)
+  if (UI.q.zone != null && !groups.has(UI.q.zone)) UI.q = {zone: null, id: null};
+  let cur = null;
+  if (UI.q.id != null && UI.q.zone != null) cur = groups.get(UI.q.zone).find(([q, i]) => qKey(q, i) === UI.q.id);
+  if (UI.q.id != null && !cur) UI.q.id = null;
+  const here = S.player && S.player.zone;
+  let h = '';
+  if (UI.q.zone == null) {
+    const zs = [...groups.entries()].sort((a, b) => (b[0] === here) - (a[0] === here) || b[1].length - a[1].length);
+    h += `<div class="bar"><span class="t">Quests ${qs.length}/${S.questMax || 25}</span>${S.questFocus ? `<span class="dim">focus: ${e(typeof S.questFocus === 'object' ? (S.questFocus.title || S.questFocus.q || '') : S.questFocus)}</span>` : ''}</div>`;
+    for (const [z, list] of zs) {
+      const ready = list.filter(([q]) => q.ready || q.done).length;
+      h += `<div class="li" data-a="qzone" data-v="${e(z)}"><div class="m"><div>${e(z)}${z === here ? ' <span class="tag">here</span>' : ''}</div></div>` +
+        `<div class="r">${ready ? `<span class="ok">${ready} ready</span> · ` : ''}${list.length}</div><span class="go">›</span></div>`;
+    }
+  } else if (!cur) {
+    h += `<div class="crumb"><button data-a="qback">‹ Zones</button><span class="t">${e(UI.q.zone)}</span></div>`;
+    for (const [q, i] of groups.get(UI.q.zone)) {
+      const st = q.failed ? '<span class="bad">failed</span>' : (q.ready || q.done) ? '<span class="ok">ready</span>' : '';
+      const o = (q.obj || [])[0];
+      h += `<div class="li" data-a="qopen" data-v="${e(qKey(q, i))}"><div class="m"><div><span style="color:${diff(q.lv)}">${q.lv || ''}</span> <b class="${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</b></div>` +
+        (o ? `<div class="dim" style="font-size:10px">${e(String(o).split('\n')[0])}</div>` : '') + '</div>' +
+        `<div class="r">${st}${q.dist != null ? `<div>${nf(q.dist)}y</div>` : ''}</div><span class="go">›</span></div>`;
+    }
+  } else {
+    const q = cur[0];
+    const mapName = id => (S.questMaps && S.questMaps[id]) || '';
+    h += `<div class="crumb"><button data-a="qback">‹ ${e(UI.q.zone)}</button><span class="t dim">${q.lv ? 'Lv ' + q.lv : ''}</span></div><div class="qd">` +
+      `<div class="tt ${q.ready || q.done ? 'ok' : q.failed ? 'bad' : ''}">${e(q.title)}</div><div>` +
+      (q.ready || q.done ? '<span class="tag ok">ready to hand in</span>' : '') + (q.failed ? '<span class="tag bad">failed</span>' : '') +
+      (q.watch ? '<span class="tag">tracked</span>' : '') + (q.trivial ? '<span class="tag">low level</span>' : '') +
+      (q.grp ? '<span class="tag">group</span>' : '') + (q.dist != null ? `<span class="tag">${nf(q.dist)} yd away</span>` : '') + '</div>';
+    const objs = q.objs && q.objs.length ? q.objs : (q.obj || []).map(t => ({t}));
+    if (objs.length) {
+      h += '<h2 style="margin-left:0">Objectives</h2>';
+      for (const o of objs) {
+        const multi = o.need > 1;
+        h += `<div class="ob"><span class="${o.f ? 'ok' : ''}">${o.f ? '✓ ' : '• '}${e(o.t)}</span>` + (multi ? pbar((o.have || 0) / o.need, o.f ? '#3f8f3a' : '#9a7a2a', `${o.have || 0}/${o.need}`) : '') + '</div>';
+      }
+    }
+    if (q.desc) h += `<h2 style="margin-left:0">Story</h2><div class="desc">${e(q.desc)}</div>`;
+    const rw = q.rw || {};
+    const items = (arr, lab) => arr && arr.length ? `<div class="dim" style="font-size:10px;margin-top:2px">${lab}</div><div class="chips" style="padding:1px 0">` + arr.map(r =>
+      `<span class="chip2">${icn(r.ic, {cls: 'sm', q: r.q, letter: (r.n || '').slice(0, 2), inner: r.c > 1 ? `<span class="n">${r.c}</span>` : ''})}<span class="${r.u === false ? 'dim' : ''}" style="color:${r.u === false ? '' : (Q[r.q] || '')}">${e(r.n)}</span></span>`).join('') + '</div>' : '';
+    const rwHtml = (rw.xp ? `<div>${nf(rw.xp)} experience</div>` : '') + (rw.m ? `<div>${money(rw.m)}</div>` : '') +
+      items(rw.ch, 'Choose one') + items(rw.it, 'You will receive') +
+      (rw.sp && rw.sp.length ? `<div class="chips" style="padding:1px 0">${rw.sp.map(s => `<span class="chip2">${icn(s.ic, {cls: 'sm', letter: (s.n || '').slice(0, 2)})}<span>${e(s.n)}</span></span>`).join('')}</div>` : '');
+    if (rwHtml) h += `<h2 style="margin-left:0">Rewards</h2>${rwHtml}`;
+    const ti = (q.turnin || []).filter(t => t && t.n);
+    if (ti.length) h += `<h2 style="margin-left:0">Turn in</h2>` + ti.map(t => `<div>${e(t.n)} <span class="dim">${[mapName(t.m), t.x != null && `${(t.x * 100).toFixed(0)}, ${(t.y * 100).toFixed(0)}`].filter(Boolean).map(e).join(' · ')}</span></div>`).join('');
+    h += '</div>';
   }
+  setHTML(el, h);
 }
 
-// ---------------------------------------------------------------- info tab
-function renderInfo() {
-  const el = $('#t-info');
-  let html = '';
-  html += '<h2>Buffs</h2>' + ((S.buffs || []).map(x =>
-    `<div class="row"><span>${e(x.n)}</span><span class="dim">${dur(x.left == null ? null : x.left - Math.round(S.aurasAge || 0))}</span></div>`).join('')
-    || '<div class="row dim">none</div>');
-  html += '<h2>Debuffs</h2>' + ((S.debuffs || []).map(x =>
-    `<div class="row bad"><span>${e(x.n)}</span><span>${dur(x.left)}</span></div>`).join('') || '<div class="row dim">none</div>');
-  html += '<h2>Party</h2>' + ((S.party || []).map(x =>
-    `<div class="row"><span style="color:${C[x.c] || '#fff'}">${e(x.n)}${x.off ? ' <span class="dim">(offline)</span>' : ''}${x.dead ? ' <span class="bad">dead</span>' : ''}</span>` +
-    `<span class="dim">${e(x.role || '')} ${x.lv || ''}</span></div>`).join('') || '<div class="row dim">solo</div>');
-  if (S.dungeon) {
-    html += `<h2>Dungeon</h2><div class="row"><span>${e(S.dungeon.dn || '')}</span><span class="dim">${(S.dungeon.k || []).map(kk => e(kk.n)).join(', ')}</span></div>`;
+// ---------------------------------------------------------------- party tab
+const ROLE = {TANK: ['T', '#5aa0ff'], HEALER: ['H', '#5ec85e'], DAMAGER: ['D', '#e06b5a']};
+function renderParty() {
+  const el = $('#t-party');
+  const pa = S.party || [], pinfo = S.partyInfo || {};
+  const grp = (S.social && S.social.group) || null;
+  const inGroup = pinfo.grp === true || pa.length > 1 || (grp && grp.kind && grp.kind !== 'none');
+  if (!inGroup) {
+    setHTML(el, '<div class="na"><b>Not in a group</b>Party and raid members show up here when you join one.' +
+      (S.party ? '' : '<br>(no party document yet — enable the add-ons and /reload)') + '</div>');
+    return;
   }
-  el.innerHTML = html;
+  const extra = new Map(((grp && grp.list) || []).map(m => [m.n.split('-')[0], m]));
+  const lead = grp && grp.lead;
+  let h = `<div class="bar"><span class="t">${grp && grp.kind === 'raid' ? 'Raid' : 'Party'} ${grp && grp.n ? grp.n : pa.length}</span>` +
+    (lead ? `<span class="dim">leader ${e(lead)}</span>` : '') + '</div>';
+  for (const m of pa) {
+    const x = extra.get(String(m.n).split('-')[0]) || {};
+    const col = clsCol(m.c) || '#e8dcc0';
+    const r = ROLE[m.role];
+    const rc = x.rc === 'ready' ? '<span class="ok">ready</span>' : x.rc === 'notready' ? '<span class="bad">not ready</span>' : x.rc === 'waiting' ? '<span class="dim">…</span>' : '';
+    h += `<div class="pm ${m.dead ? 'dead' : ''} ${m.off ? 'offl' : ''}">` +
+      (r ? `<span class="role" style="background:${r[1]}">${r[0]}</span>` : '<span class="role" style="background:#2c2418"></span>') +
+      `<div class="nm"><div style="color:${col}">${x.rank === 2 || lead === m.n ? '<span class="gold">★</span> ' : ''}${e(m.n)}${m.u === 'player' ? ' <span class="dim">(you)</span>' : ''}</div>` +
+      `<div class="s">${[word(m.c), x.race, x.zone, x.guild && '<' + x.guild + '>'].filter(Boolean).map(e).join(' · ')}</div></div>` +
+      (m.dead ? '<span class="bad">dead</span>' : '') + (m.off ? '<span class="dim">offline</span>' : '') + rc +
+      (m.pt ? `<span class="pt" style="color:${PTC[m.pt] || '#bdb193'};border-color:${PTC[m.pt] || '#3a3022'}">${e(word(m.pt))}</span>` : '') +
+      `<span class="lv">${m.lv || ''}</span></div>`;
+  }
+  h += '<div class="note">Health and power values are not sent by the add-ons (secret on this client).</div>';
+  // group buffs: auras on you that someone else cast
+  const gb = (S.buffs || []).filter(b => b.me === false);
+  if (gb.length) h += `<h2>Buffs on you from others <span class="dim">${gb.length}</span></h2><div class="auras">${gb.map((x, i) => auraRow(x, 'b', i)).join('')}</div>`;
+  setHTML(el, h);
+}
+
+// ---------------------------------------------------------------- social tab
+function ago(h) { return h == null ? '' : h < 1 ? '<1h' : h < 48 ? Math.round(h) + 'h' : h < 24 * 60 ? Math.round(h / 24) + 'd' : Math.round(h / 24 / 30) + 'mo'; }
+function socRow(name, o) {
+  const dotc = !o.on ? '' : o.dnd || o.st === 2 ? 'dnd' : o.afk || o.st === 1 ? 'afk' : 'on';
+  const col = clsCol(o.cls) || (o.on ? '#e8dcc0' : '#7a7160');
+  const stt = o.dnd || o.st === 2 ? 'busy' : o.afk || o.st === 1 ? 'away' : '';
+  return `<div class="pm ${o.on ? '' : 'offl'}"><span class="dot ${dotc}"></span>` +
+    `<div class="nm"><div style="color:${col}">${e(name)}${o.sub ? ` <span class="dim">${e(o.sub)}</span>` : ''}${o.fav ? ' <span class="gold">★</span>' : ''}${stt ? ` <span class="dim">(${stt})</span>` : ''}${o.mob ? ' <span class="dim">(mobile)</span>' : ''}</div>` +
+    `<div class="s">${[o.where, o.rank, o.note && '“' + o.note + '”', !o.on && o.ago != null && 'seen ' + ago(o.ago) + ' ago'].filter(Boolean).map(e).join(' · ')}</div></div>` +
+    `<span class="lv">${o.lvl || ''}</span></div>`;
+}
+function socList(key, rows) {
+  // online rows first (already so from the add-on, but merged lists are sorted again), offline behind a toggle
+  const on = rows.filter(r => r[1].on), off = rows.filter(r => !r[1].on);
+  let h = on.slice(0, 200).map(r => socRow(r[0], r[1])).join('') || '<div class="empty">nobody online</div>';
+  if (on.length > 200) h += `<div class="note">+${on.length - 200} more online</div>`;
+  if (off.length) {
+    h += `<div class="more"><button data-a="socoff" data-v="${key}">${UI.soc.off[key] ? 'hide' : 'show'} offline (${off.length})</button></div>`;
+    if (UI.soc.off[key]) h += off.slice(0, 150).map(r => socRow(r[0], r[1])).join('') + (off.length > 150 ? `<div class="note">+${off.length - 150} more</div>` : '');
+  }
+  return h;
+}
+function renderSocial() {
+  const el = $('#t-social'), so = S.social;
+  const sub = UI.soc.sub;
+  const tabs = `<div class="subs">${[['friends', 'Friends'], ['guild', 'Guild']].map(([k, n]) => `<button class="${sub === k ? 'on' : ''}" data-a="socsub" data-v="${k}">${n}</button>`).join('')}</div>`;
+  if (!so || !Object.keys(so).length) {
+    setHTML(el, tabs + '<div class="na"><b>No social data yet</b>Enable WowCompanionSocial and /reload.</div>'); return;
+  }
+  let h = tabs;
+  if (sub === 'friends') {
+    const f = so.friends;
+    if (!f) h += '<div class="na"><b>No friends list received yet</b>Enable WowCompanionSocial and /reload.</div>';
+    else if (f.failed) h += '<div class="empty">the add-on could not read the friends list</div>';
+    else {
+      const rows = [];
+      for (const b of (f.bn || [])) rows.push([b.char || b.tag, {on: b.on, cls: b.cls, lvl: b.lvl, afk: b.afk, dnd: b.dnd, fav: b.fav,
+        sub: b.char && b.tag && b.char !== b.tag ? b.tag : '', where: b.area || (b.on && b.game && b.game !== 'WoW' ? b.game : ''), note: b.note,
+        ago: b.last ? Math.max(0, (Date.now() / 1000 - b.last) / 3600) : null}]);
+      for (const c of (f.list || [])) rows.push([c.n, {on: c.on, cls: c.cls, lvl: c.lvl, afk: c.afk, dnd: c.dnd, where: c.area, note: c.note}]);
+      h += `<div class="bar"><span class="t">Friends</span><span class="dim">${(f.on || 0) + (f.bnOn || 0)} online / ${(f.n || 0) + (f.bnN || 0)}</span>${f.req ? `<span class="gold">${f.req} request${f.req > 1 ? 's' : ''}</span>` : ''}</div>`;
+      h += rows.length ? socList('f', rows) : '<div class="empty">no friends</div>';
+    }
+  } else {
+    const g = so.guild;
+    if (!g) h += '<div class="na"><b>No guild data received yet</b>Enable WowCompanionSocial and /reload.</div>';
+    else if (g.failed) h += '<div class="empty">the add-on could not read the guild roster</div>';
+    else if (g.inGuild === false) h += '<div class="na"><b>Not in a guild</b></div>';
+    else {
+      h += `<div class="bar"><span class="t">${e(g.name || 'Guild')}</span><span class="dim">${e(g.rank || '')}</span><span class="dim" style="margin-left:auto">${g.on ?? '?'} online / ${g.n ?? '?'}</span></div>`;
+      if (g.motd) h += `<div class="mot">${e(g.motd)}</div>`;
+      if (g.hidden) h += '<div class="empty">The game is hiding the roster right now (secret values) — try again out of combat.</div>';
+      else h += socList('g', (g.list || []).map(m => [m.n, {on: m.on, cls: m.cls, lvl: m.lvl, st: m.st, mob: m.mob, where: m.zone, rank: m.rank, note: m.note, ago: m.ago}]))
+        + (g.cut ? `<div class="note">${g.cut} more members not sent</div>` : '');
+    }
+  }
+  setHTML(el, h);
 }
 
 // ---------------------------------------------------------------- chat tab
+const CHSUB = [['all', 'All'], ['whisper', 'Whisper'], ['party', 'Party'], ['guild', 'Guild'], ['chan', 'Chan'], ['sys', 'System'], ['combat', 'Combat']];
+// every `ch` value the Chat add-on can write -> sub-tab (anything unknown is System)
+const CHGRP = {whisper: 'whisper', party: 'party', raid: 'party', guild: 'guild', officer: 'guild',
+               channel: 'chan', say: 'chan', yell: 'chan', emote: 'chan', npc: 'chan'};
+const CHCOL = {say: '#e8e8e8', yell: '#ff5a4a', party: '#8fb4ff', raid: '#ff9a3a', guild: '#5ee05e', officer: '#4ac84a',
+               whisper: '#ff7fe0', channel: '#e0b890', npc: '#f2d870', emote: '#ff9ac8', system: '#f2d24a', error: '#e06b5a',
+               info: '#f2d24a', loot: '#8fcf7a', money: '#f2c75c', currency: '#f2c75c', skill: '#7fd0e0', xp: '#b48aff', honor: '#ff9a3a', rep: '#7fd0e0'};
+const CHSHORT = {General: 'Gen', Trade: 'Trd', LocalDefense: 'LD', Services: 'Svc', LookingForGroup: 'LFG', WorldDefense: 'WD'};
+const chGroup = l => CHGRP[l.ch] || 'sys';
+function chLine(l) {
+  const col = CHCOL[l.ch] || '#c9bfa6';
+  let tag = '';
+  if (l.ch === 'channel') { const nm = String(l.chan || '').replace(/^\d+\.\s*/, '').split(/\s+-\s+/)[0].trim();
+    tag = `<span class="tg" style="color:${col}">[${l.idx ?? ''}${nm ? (l.idx != null ? '.' : '') + e(CHSHORT[nm] || nm.slice(0, 4)) : ''}]</span> `; }
+  else if (l.ch === 'raid') tag = `<span class="tg" style="color:${col}">[R]</span> `;
+  else if (l.ch === 'party') tag = `<span class="tg" style="color:${col}">[P]</span> `;
+  else if (l.ch === 'guild') tag = `<span class="tg" style="color:${col}">[G]</span> `;
+  else if (l.ch === 'officer') tag = `<span class="tg" style="color:${col}">[O]</span> `;
+  else if (l.ch === 'yell') tag = `<span class="tg" style="color:${col}">[Y]</span> `;
+  const who = l.who ? String(l.who) : '';
+  const wc = clsCol(l.cls) || clsCol(classOf(who)) || '';
+  const wn = who ? `<b style="color:${wc || col}">${e(who)}</b>` : '';
+  let body;
+  if (l.style === 'plain' || !who) body = `<span style="color:${col}">${who && l.style !== 'plain' ? '' : ''}${e(l.text)}</span>`;
+  else if (l.style === 'emote' || l.ch === 'emote') body = `${wn} <span style="color:${col}">${e(l.text)}</span>`;
+  else if (l.ch === 'whisper') body = (l.dir === 'out' ? `<span style="color:${col}">To</span> ${wn}` : `${wn} <span style="color:${col}">whispers</span>`) + `<span style="color:${col}">: ${e(l.text)}</span>`;
+  else body = `${wn}<span style="color:${col}">: ${e(l.text)}</span>`;
+  return `<div class="cl"><span class="ts">${e(l.hm || '')}</span> ${tag}${body}</div>`;
+}
 function renderChat() {
   const el = $('#t-chat');
+  if (!el._init) {
+    el._init = true;
+    el.innerHTML = '<div class="subs" id="chsub"></div><div id="chlog"></div><button id="chjump" data-a="chjump" hidden>↓ latest</button>';
+    $('#chlog').addEventListener('scroll', () => {
+      const lg = $('#chlog');
+      const near = lg.scrollHeight - lg.scrollTop - lg.clientHeight < 24;
+      if (near !== UI.chat.stick) { UI.chat.stick = near; if (near) $('#chjump').hidden = true; }
+    }, {passive: true});
+  }
   const lines = S.chat || [];
-  el.innerHTML = lines.map(l => `<div class="ch">${e(typeof l === 'string' ? l
-    : (l.hm ? l.hm + ' ' : '') + (l.ch && l.ch !== 'info' && l.ch !== 'xp' ? '[' + l.ch + '] ' : '')
-      + (l.text || l.m || JSON.stringify(l)))}</div>`).join('') || '<div class="row dim">no chat yet</div>';
-  el.scrollTop = el.scrollHeight;
+  const sub = UI.chat.sub;
+  const cnt = {};
+  for (const l of lines) if (l.i > UI.chat.seen && !UI.chat.stick) { const g = chGroup(l); cnt[g] = (cnt[g] || 0) + 1; cnt.all = (cnt.all || 0) + 1; }
+  setHTML($('#chsub'), CHSUB.map(([k, n]) => `<button class="${sub === k ? 'on' : ''}" data-a="chsub" data-v="${k}">${n}${cnt[k] ? `<i>${cnt[k]}</i>` : ''}</button>`).join(''));
+  const log = $('#chlog');
+  let h;
+  if (sub === 'combat') {
+    h = '<div class="na"><b>Combat log not available from the add-ons</b>The game does not expose the combat log to add-ons, so there is nothing to show here. ' +
+        'Chat-style combat messages (loot, XP, rep, errors) are under System.</div>';
+  } else {
+    const vis = sub === 'all' ? lines : lines.filter(l => chGroup(l) === sub);
+    h = vis.length ? vis.map(chLine).join('') : '<div class="empty">no ' + (sub === 'all' ? '' : CHSUB.find(x => x[0] === sub)[1].toLowerCase() + ' ') + 'messages yet</div>';
+  }
+  const changed = setHTML(log, h);
+  const jump = $('#chjump');
+  const maxI = lines.length ? Math.max(...lines.map(l => l.i || 0)) : 0;
+  if (UI.chat.stick) { UI.chat.seen = maxI; jump.hidden = true; if (changed || log._first !== sub) log.scrollTop = log.scrollHeight; }
+  else { const n = cnt[sub] || 0; jump.hidden = false; jump.textContent = n ? `↓ ${n} new` : '↓ latest'; }
+  log._first = sub;
 }

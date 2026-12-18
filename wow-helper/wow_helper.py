@@ -7,9 +7,10 @@ part, `full.actionbar` per hud/hudS), and serves:
 
   /                the companion page (web/ next to this file; a built-in page as fallback)
   /state.json      merged snapshot for the page (map+pos+trail, player, bags, equipped,
-                   actionbar hud/hudS, character parts, quests, party, auras, chat, dungeon)
+                   actionbar hud/hudS, character parts, quests, party, auras, chat, social, dungeon)
   /health          JSON: log path, per-document age, game live / logged out
-  /raw/<type>.json last raw document of a type
+  /raw/<type>.json last raw document of a type (social: {parts:{me,group,friends,guild,...}})
+  /icon/<id>.jpg   36px spell/item icon by fileDataID (404 when unknown)
 
 Writes nothing to the game folder. Needs only Python 3.8+.
 
@@ -57,6 +58,17 @@ def feed(raw_line):
                         ab.update(new_ab)
                         doc["actionbar"] = ab
                     doc["type"] = "full"
+                elif t == "social":
+                    # the Social add-on sends one part per document (me/group/friends/ignore/guild/
+                    # requests/allies) as {"k": part, "s": doc}; keep the newest of each part.
+                    old = STATE.get("social", {}).get("doc", {})
+                    parts = dict(old.get("parts") or {})
+                    pat = dict(old.get("at") or {})
+                    k, sd = doc.get("k"), doc.get("s")
+                    if isinstance(k, str) and isinstance(sd, dict):
+                        parts[k] = sd
+                        pat[k] = time.time()
+                    doc = {"type": "social", "v": doc.get("v"), "parts": parts, "at": pat}
                 elif t == "character":
                     # the Character add-on sends only the parts that changed; merge `c` part by part.
                     old = STATE.get("character", {}).get("doc", {})
@@ -73,7 +85,7 @@ def feed(raw_line):
 
 SEQ = __import__("itertools").count()   # document order, so a replayed old "bye" is not newer than later documents
 KEEP = {"pos", "auras", "party", "quests", "aggro", "bye", "full", "chat", "pad",
-        "character", "beat", "dungeon", "mapart"}
+        "character", "beat", "dungeon", "mapart", "social"}
 
 def newest_log(wow):
     best = None
@@ -167,8 +179,13 @@ def snapshot():
             out["bagsAge"] = age("full")
 
         # ---- equipped (paper doll rows) ----
-        if isinstance(fu, dict) and isinstance(fu.get("equipped"), list):
-            out["equipped"] = fu["equipped"]
+        # (real data: a dict {slots:[...], ilvl, ammo, ...}; older/synthetic: a plain list of slots)
+        eqd = fu.get("equipped") if isinstance(fu, dict) else None
+        if isinstance(eqd, dict) and isinstance(eqd.get("slots"), list):
+            out["equipped"] = eqd["slots"]
+            out["equippedInfo"] = {k: eqd.get(k) for k in ("ilvl", "ammo", "ammoNeeded", "alertc") if k in eqd}
+        elif isinstance(eqd, list):
+            out["equipped"] = eqd
 
         # ---- action bar: hud (layout) + hudS (state) ----
         if isinstance(fu, dict) and isinstance(fu.get("actionbar"), dict):
@@ -179,35 +196,56 @@ def snapshot():
         cd = _g("character")
         if isinstance(cd, dict):
             c = cd.get("c") or {}
-            out["char"] = {k: v for k, v in c.items() if k != "sx"}     # sx is the deep stats tree: /raw/character.json only
+            # sx is the deep stats tree, str the game's string table, grid/eqs/tabs/pad the pad-controller
+            # plumbing: /raw/character.json only
+            out["char"] = {k: v for k, v in c.items() if k not in ("sx", "str", "grid", "eqs", "tabs", "pad")}
             out["charAge"] = age("character")
 
         # ---- auras ----
         if au:
             now = au.get("now", 0)
             f = lambda lst: [{"n": a.get("n"), "left": (round(a["exp"] - now) if a.get("exp") else None),
-                              "me": a.get("me"), "tip": (a.get("tip") or [])[1:]} for a in lst or []]
+                              "me": a.get("me"), "tip": (a.get("tip") or [])[1:], "i": a.get("i"),
+                              "dur": a.get("dur"), "s": a.get("s"), "t": a.get("t"), "sp": a.get("sp")}
+                             for a in lst or []]
             out["buffs"], out["debuffs"] = f(au.get("b")), f(au.get("d"))
             out["aurasAge"] = age("auras")
 
         # ---- party ----
         if pa:
             p = pa.get("p", {})
-            out["party"] = [{k: m.get(k) for k in ("n", "c", "lv", "role", "dead", "off", "pt")} for m in p.get("m", [])]
+            out["party"] = [{k: m.get(k) for k in ("n", "c", "lv", "role", "dead", "off", "pt", "col", "u")} for m in p.get("m", [])]
+            out["partyInfo"] = {k: p.get(k) for k in ("grp", "fight", "on") if k in p}
 
         # ---- quests ----
         if qu:
             q = qu.get("q", {})
             out["quests"] = [{"title": x.get("title"), "lv": x.get("lv"), "zone": x.get("zone"),
                               "done": x.get("done"), "ready": x.get("ready"), "failed": x.get("failed"),
-                              "obj": [o.get("t") for o in x.get("obj", [])]} for x in q.get("list", [])]
+                              "obj": [o.get("t") for o in x.get("obj", [])],
+                              # detail for the quest page (all optional)
+                              "id": x.get("id"), "desc": x.get("desc"), "dist": x.get("dist"),
+                              "rw": x.get("rw"), "turnin": (x.get("qdb") or {}).get("turnin"),
+                              "x": x.get("x"), "y": x.get("y"), "watch": x.get("watch"),
+                              "trivial": x.get("trivial"), "grp": x.get("grp"), "freq": x.get("freq"),
+                              "canAbandon": x.get("canAbandon"),
+                              "objs": [{k: o.get(k) for k in ("t", "f", "have", "need", "k")}
+                                       for o in x.get("obj", [])]} for x in q.get("list", [])]
+            out["questMaps"] = q.get("qdbMaps")
             out["questFocus"] = q.get("focus")
+            out["questMax"] = q.get("maxQ")
 
         # ---- chat ----
         c = _g("chat")
         if c and isinstance(c.get("chat"), dict):
-            out["chat"] = c["chat"].get("lines", [])[-120:]
+            out["chat"] = c["chat"].get("lines", [])[-250:]
             out["chatCan"] = c["chat"].get("can")
+
+        # ---- social (friends / guild / group / ... from the Social add-on, one entry per part) ----
+        so = _g("social")
+        if so:
+            out["social"] = so.get("parts", {})
+            out["socialAges"] = {k: round(time.time() - t, 1) for k, t in (so.get("at") or {}).items()}
 
         # ---- dungeon atlas ----
         d = _g("dungeon")
@@ -261,9 +299,38 @@ were not found next to the script. Deploy the whole <code>wow-helper/</code> fol
 <pre id=s></pre><script>fetch('health').then(r=>r.json()).then(h=>{h&&(document.getElementById('h').textContent=h.helper+' · log '+(h.log||'none'));});
 fetch('state.json').then(r=>r.json()).then(s=>{document.getElementById('s').textContent=JSON.stringify(s.ages||{},null,1);});</script>"""
 
+# ---- icons: fileDataID -> name (icons.json next to this script, from the community listfile) -> fetched
+# once from the public icon CDN, cached in icons/ next to the script. Only an icon name leaves this machine.
+ICON_NAMES = None
+ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+PIXEL = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+def icon_bytes(fid):
+    global ICON_NAMES
+    if ICON_NAMES is None:
+        try: ICON_NAMES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons.json")))
+        except Exception: ICON_NAMES = {}
+    name = ICON_NAMES.get(str(fid))
+    if not name or not re.fullmatch(r'[a-z0-9_\-]+', name): return None
+    fp = os.path.join(ICON_DIR, name + ".jpg")
+    if os.path.isfile(fp): return open(fp, 'rb').read()
+    try:
+        import urllib.request
+        data = urllib.request.urlopen("https://wow.zamimg.com/images/wow/icons/medium/%s.jpg" % name, timeout=8).read()
+        os.makedirs(ICON_DIR, exist_ok=True); open(fp, 'wb').write(data)
+        return data
+    except Exception:
+        return None
+
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split('?')[0]
+        m = re.fullmatch(r'/icon/(\d+)\.jpg', p)
+        if m:
+            data = icon_bytes(m.group(1))
+            if data is None: self.send_error(404); return
+            self.send_response(200); self.send_header('Content-Type', 'image/jpeg')
+            self.send_header('Cache-Control', 'max-age=604800'); self.send_header('Content-Length', str(len(data)))
+            self.end_headers(); self.wfile.write(data); return
         if p == '/state.json':
             body, ct = json.dumps(snapshot()).encode(), 'application/json'
         elif p == '/health':
