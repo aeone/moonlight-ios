@@ -615,7 +615,7 @@ function renderInfo() {
 
 // ---------------------------------------------------------------- quests tab (zones > quests > quest)
 function qKey(q, i) { return String(q.id ?? q.title ?? i); }
-const qWide = () => window.innerWidth >= 600;
+const qWide = () => window.innerWidth >= 300;
 function questDetail(q, zone) {
   const mapName = id => (S.questMaps && S.questMaps[id]) || '';
   const H = t => `<h2 style="margin-left:0">${t}</h2>`;

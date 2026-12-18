@@ -173,7 +173,7 @@ button.li.sel{background:#241f17;box-shadow:inset 3px 0 #d4a94a}
 .crumb button[data-a=qback]{padding:3px 10px;font-weight:600}
 .zh{padding:6px 6px 2px;font-size:11px;font-weight:600;color:#f2c75c;border-bottom:1px solid #3a3022}
 .qsplit{display:flex;height:100%}
-.qm{flex:0 0 42%;max-width:340px;overflow-y:auto;border-right:1px solid #3a3022}
+.qm{flex:0 0 38%;max-width:340px;font-size:11px;overflow-y:auto;border-right:1px solid #3a3022}
 .qdet{flex:1;min-width:0;overflow-y:auto}
 #t-quests:not([hidden]){height:100%}
 .seg{display:inline-flex;margin-left:auto;margin-right:6px}
