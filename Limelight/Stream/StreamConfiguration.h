@@ -31,5 +31,7 @@
 @property BOOL multiController;
 @property BOOL useFramePacing;
 @property NSData* serverCert;
+// A Sill Mac (its Bonjour name) instead of a Moonlight host; nil for Moonlight
+@property NSString* sillMac;
 
 @end

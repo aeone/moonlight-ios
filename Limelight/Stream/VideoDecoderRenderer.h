@@ -22,6 +22,7 @@
 - (void)setHdrMode:(BOOL)enabled;
 // A second layer that gets every frame too (the zoom mode's minimap); pass nil to stop
 + (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer;
++ (AVSampleBufferDisplayLayer *)mirrorLayer;
 
 - (int)submitDecodeBuffer:(unsigned char *)data length:(int)length bufferType:(int)bufferType decodeUnit:(PDECODE_UNIT)du;
 

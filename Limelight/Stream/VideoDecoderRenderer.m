@@ -39,6 +39,7 @@ static __weak AVSampleBufferDisplayLayer *gMirrorLayer;
 }
 
 + (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer { gMirrorLayer = layer; }
++ (AVSampleBufferDisplayLayer *)mirrorLayer { return gMirrorLayer; }
 
 - (void)reinitializeDisplayLayer
 {

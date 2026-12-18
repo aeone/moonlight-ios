@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		51110000000000000000000B /* SillSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51110000000000000000000A /* SillSession.swift */; };
 		511100000000000000000004 /* SillHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000001 /* SillHub.swift */; };
 		511100000000000000000005 /* SillMessageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000002 /* SillMessageReader.swift */; };
 		511100000000000000000008 /* StreamProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 511100000000000000000007 /* StreamProtocol */; };
@@ -181,6 +182,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		51110000000000000000000A /* SillSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillSession.swift; sourceTree = "<group>"; };
 		511100000000000000000001 /* SillHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillHub.swift; sourceTree = "<group>"; };
 		511100000000000000000002 /* SillMessageReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillMessageReader.swift; sourceTree = "<group>"; };
 		A1C200010000000000000000 /* LaptopKeyboardView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LaptopKeyboardView.h; sourceTree = "<group>"; };
@@ -401,6 +403,7 @@
 			children = (
 				511100000000000000000001 /* SillHub.swift */,
 				511100000000000000000002 /* SillMessageReader.swift */,
+				51110000000000000000000A /* SillSession.swift */,
 			);
 			path = Sill;
 			sourceTree = "<group>";
@@ -946,6 +949,7 @@
 			files = (
 				511100000000000000000004 /* SillHub.swift in Sources */,
 				511100000000000000000005 /* SillMessageReader.swift in Sources */,
+				51110000000000000000000B /* SillSession.swift in Sources */,
 				FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */,
 				9819CC22254F180F008A7C8E /* AbsoluteTouchHandler.m in Sources */,
 				9819CC14254F107A008A7C8E /* RelativeTouchHandler.m in Sources */,

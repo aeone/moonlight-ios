@@ -263,6 +263,9 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
 @implementation StreamFrameViewController {
     ControllerSupport *_controllerSupport;
     StreamManager *_streamMan;
+#if !TARGET_OS_TV
+    SillSession *_sillSession;
+#endif
     TemporarySettings *_settings;
     NSTimer *_inactivityTimer;
     NSTimer *_statsUpdateTimer;
@@ -465,6 +468,12 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     }
     else
 #endif
+#if !TARGET_OS_TV
+    if (self.streamConfig.sillMac != nil) {
+        [self startSillSession];
+    }
+    else
+#endif
     {
     _streamMan = [[StreamManager alloc] initWithConfig:self.streamConfig
                                             renderView:_streamView
@@ -593,6 +602,9 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
         [self place:_streamView rect:bounds];
     }
 
+#if !TARGET_OS_TV
+    [_sillSession setViewSize:(_extAttached && ExternalDisplayHostView() != nil) ? ExternalDisplayHostView().bounds.size : bounds.size];
+#endif
     _stageLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
     _spinner.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
     _tipLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height * 0.9);
@@ -821,6 +833,10 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
 #endif
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         [_streamMan stopStream];
+#if !TARGET_OS_TV
+        [_sillSession stop];
+        _sillSession = nil;
+#endif
         if (_inactivityTimer != nil) {
             [_inactivityTimer invalidate];
             _inactivityTimer = nil;
@@ -998,6 +1014,44 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     Log(LOG_I, @"User swiped to end stream");
     
     [self returnToMainFrame];
+}
+#endif
+
+#if !TARGET_OS_TV
+// A Sill Mac: its session draws into the StreamView itself (Limelight/Sill/SillSession.swift)
+- (void)startSillSession {
+    __weak StreamFrameViewController *weakSelf = self;
+    _sillSession = [[SillSession alloc] initWithMacName:self.streamConfig.sillMac view:_streamView];
+    _sillSession.mirrorLayer = ^AVSampleBufferDisplayLayer * { return [VideoDecoderRenderer mirrorLayer]; };
+    _sillSession.onStarted = ^{
+        StreamFrameViewController *me = weakSelf;
+        if (me == nil) return;
+        me->_stageLabel.hidden = YES;
+        me->_tipLabel.hidden = YES;
+    };
+    _sillSession.onVideoSize = ^(NSInteger width, NSInteger height) {
+        StreamFrameViewController *me = weakSelf;
+        if (me == nil) return;
+        me.streamConfig.width = (int)width;
+        me.streamConfig.height = (int)height;
+        [me->_streamView setVideoWidth:(int)width height:(int)height];
+    };
+    _sillSession.onFirstFrame = ^{
+        [weakSelf videoContentShown];
+    };
+    _sillSession.onEnded = ^(NSString *why) {
+        StreamFrameViewController *me = weakSelf;
+        if (me == nil) return;
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Connection Ended" message:why preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf returnToMainFrame];
+        }]];
+        [me presentViewController:alert animated:YES completion:nil];
+    };
+    [_stageLabel setText:[NSString stringWithFormat:@"Connecting to %@...", self.streamConfig.sillMac]];
+    [_stageLabel sizeToFit];
+    [_sillSession start];
 }
 #endif
 

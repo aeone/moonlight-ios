@@ -31,6 +31,8 @@
 - (OnScreenControlsLevel) getCurrentOscState;
 - (void) setOnScreenControlsSuppressed:(BOOL)suppressed;
 - (CGSize) getVideoAreaSize;
+// The video's size in pixels, when it is known only once the stream runs (a Sill Mac)
+- (void) setVideoWidth:(int)width height:(int)height;
 - (CALayer *) videoDisplayLayer;
 // Zoom mode: magnify the video by this factor over the fitted size (1 = fitted; 0 or 1 = off), showing the part
 // around zoomCenter (0..1 of the video in each direction). The touches on the stream are not mapped while zoomed.

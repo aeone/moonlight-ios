@@ -206,6 +206,13 @@ static CGFloat gNativeW = 1920;
     }
 }
 
+- (void) setVideoWidth:(int)width height:(int)height {
+    if (width <= 0 || height <= 0) return;
+    self->streamAspectRatio = (float)width / (float)height;
+    gNativeW = width;
+    [self setNeedsLayout];
+}
+
 - (CGSize) getVideoAreaSize {
     if (streamAspectRatio <= 0) {
         // Not set up yet

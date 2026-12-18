@@ -327,42 +327,54 @@ enum SillSavedMacs {
 
     /// Opens a session to a paired Mac, waits for its first window list and closes again.
     /// `completion(ok, message)`.
-    @objc public func checkSession(_ name: String, completion: @escaping (Bool, String) -> Void) {
-        guard let row = found[name] else { completion(false, "\(name) isn't on the network right now."); return }
+    /// A session connection to a Mac (`sill/1`, pinned to its saved key; plain TCP on a plain door),
+    /// not started, with the hello already queued so it goes first (spec §4). Main queue.
+    func sessionConnection(_ name: String, queue: DispatchQueue, onPinRefused: @escaping () -> Void) -> Result<NWConnection, CallError> {
+        guard let row = found[name] else { return .failure(CallError(description: "\(name) isn't on the network right now.")) }
         let pin = savedMac(forBonjourName: name).flatMap { Base64URL.decode($0.fingerprint) }
-        if pin == nil && row.door == .pairingRequired { completion(false, "\(name) isn't paired yet."); return }
-        let identity: RemoteIdentity
-        do { identity = try SillDeviceIdentity.loadOrCreate() }
-        catch { completion(false, "\(error)"); return }
-        var done = false
-        var reader: MessageReader?
-        var connection: NWConnection!
-        let finish: (Bool, String) -> Void = { ok, text in
-            guard !done else { return }
-            done = true
-            reader = nil
-            connection.cancel()
-            SillHub.main { completion(ok, text) }
-        }
+        if pin == nil && row.door == .pairingRequired { return .failure(CallError(description: "\(name) isn't paired yet.")) }
         let params: NWParameters
         if row.door == .plain {
             let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
             params = NWParameters(tls: nil, tcp: tcp)
         } else {
-            params = Self.tlsParameters(identity: identity, alpn: RemoteTLS.sessionALPN, pin: pin, queue: queue, connectTimeout: RemoteTLS.dialTimeout) {
-                finish(false, "\(name) answered with a different key than when it was paired. Forget it and pair again.")
-            }
+            let identity: RemoteIdentity
+            do { identity = try SillDeviceIdentity.loadOrCreate() }
+            catch { return .failure(CallError(description: "\(error)")) }
+            params = Self.tlsParameters(identity: identity, alpn: RemoteTLS.sessionALPN, pin: pin, queue: queue,
+                                        connectTimeout: RemoteTLS.dialTimeout, onPinRefused: onPinRefused)
         }
-        connection = NWConnection(to: row.endpoint, using: params)
-        // The hello goes first, before the connection is ready (spec §4).
+        params.serviceClass = .interactiveVideo
+        let connection = NWConnection(to: row.endpoint, using: params)
         let hello = Hello(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                           protocol: SillProtocol.current, device: deviceModel)
-        send(.hello, Wire.encode(hello), on: connection)
+        Self.send(.hello, Wire.encode(hello), on: connection)
+        return .success(connection)
+    }
+
+    static let pinRefusedText = "answered with a different key than when it was paired. Forget it and pair again."
+
+    @objc public func checkSession(_ name: String, completion: @escaping (Bool, String) -> Void) {
+        var done = false
+        var reader: MessageReader?
+        var connection: NWConnection?
+        let finish: (Bool, String) -> Void = { ok, text in
+            guard !done else { return }
+            done = true
+            reader = nil
+            connection?.cancel()
+            SillHub.main { completion(ok, text) }
+        }
+        switch sessionConnection(name, queue: queue, onPinRefused: { finish(false, "\(name) \(SillHub.pinRefusedText)") }) {
+        case .failure(let e): completion(false, e.description); return
+        case .success(let c): connection = c
+        }
+        guard let connection else { return }
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
                 let screen = UIScreen.main.bounds.size
-                self?.send(.viewport, Wire.encode(Viewport(width: Double(screen.width), height: Double(screen.height / 2), scale: nil)), on: connection)
+                Self.send(.viewport, Wire.encode(Viewport(width: Double(screen.width), height: Double(screen.height / 2), scale: nil)), on: connection)
                 reader = MessageReader(connection: connection, stillReads: { !done }, onBytes: { _ in },
                     onMessage: { header, payload in
                         switch header.kind {
@@ -372,7 +384,7 @@ enum SillSavedMacs {
                             finish(true, "Connected to \(list.macName)\(version): \(list.windows.count) windows open.")
                         case .goodbye:
                             let bye = Wire.decode(Goodbye.self, from: payload)
-                            if bye?.reason == "pairingRequired" || bye?.reason == "removed" { self?.forget(name) }
+                            if bye?.reason == "pairingRequired" || bye?.reason == "removed" { SillHub.main { self?.forget(name) } }
                             finish(false, "\(name) said goodbye: \(bye?.message ?? bye?.reason ?? "no reason").")
                         default: break
                         }
@@ -388,7 +400,7 @@ enum SillSavedMacs {
         queue.asyncAfter(deadline: .now() + 15) { finish(false, "\(name) didn't admit this device in time.") }
     }
 
-    private func send(_ kind: StreamMessageKind, _ payload: Data, on connection: NWConnection) {
+    static func send(_ kind: StreamMessageKind, _ payload: Data, on connection: NWConnection) {
         let message = StreamMessage(kind: kind, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: payload)
         connection.send(content: message.serialized(), completion: .contentProcessed { _ in })
     }

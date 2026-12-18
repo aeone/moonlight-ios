@@ -580,7 +580,7 @@ static NSMutableSet* hostList;
         return;
     }
     if (mac.paired || [mac.door isEqualToString:@"open"] || [mac.door isEqualToString:@"plain"]) {
-        [self sillCheckSession:mac.name];
+        [self sillStream:mac.name];
         return;
     }
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Pair with %@?", mac.name]
@@ -624,7 +624,7 @@ static NSMutableSet* hostList;
             [[SillHub shared] submitCode:code mac:name completion:^(BOOL ok, NSString* text) {
                 [self hideLoadingFrame:^{
                     if (ok) {
-                        [self sillCheckSession:name];
+                        [self sillStream:name];
                     } else {
                         [self sillPromptForCode:name message:text];
                     }
@@ -635,12 +635,21 @@ static NSMutableSet* hostList;
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
 
+- (void) sillStream:(NSString*)name {
+    _streamConfig = [[StreamConfiguration alloc] init];
+    _streamConfig.sillMac = name;
+    _streamConfig.appName = name;
+    _streamConfig.width = 1920;   // until the Mac's picture says its own size
+    _streamConfig.height = 1080;
+    _streamConfig.frameRate = 60;
+    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+}
+
 - (void) sillCheckSession:(NSString*)name {
     [self showLoadingFrame:^{
         [[SillHub shared] checkSession:name completion:^(BOOL ok, NSString* text) {
             [self hideLoadingFrame:^{
-                [self presentSillAlert:(ok ? name : @"Couldn't connect")
-                               message:(ok ? [text stringByAppendingString:@"\n\nStreaming from Sill Macs comes in the next build."] : text)];
+                [self presentSillAlert:(ok ? name : @"Couldn't connect") message:text];
             }];
         }];
     }];
