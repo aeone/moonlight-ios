@@ -6,6 +6,7 @@
 
 #import "DeckView.h"
 #import "Limelight.h"
+#import "SillInputHook.h"
 
 typedef struct { const char *label; const char *spec; const char *symbol; int accent; double hold; } DeckDef;
 

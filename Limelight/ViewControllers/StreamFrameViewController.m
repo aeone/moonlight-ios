@@ -37,6 +37,7 @@
 #import <AVFoundation/AVDisplayCriteria.h>
 #import <AVKit/AVDisplayManager.h>
 #import <AVKit/UIWindow.h>
+#import "SillInputHook.h"
 #endif
 
 @interface AVDisplayCriteria()
@@ -834,6 +835,8 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         [_streamMan stopStream];
 #if !TARGET_OS_TV
+        SillInputSetSession(nil);
+        [LaptopKeyboardView setMacLabels:NO];
         [_sillSession stop];
         _sillSession = nil;
 #endif
@@ -1023,6 +1026,8 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     __weak StreamFrameViewController *weakSelf = self;
     _sillSession = [[SillSession alloc] initWithMacName:self.streamConfig.sillMac view:_streamView];
     _sillSession.mirrorLayer = ^AVSampleBufferDisplayLayer * { return [VideoDecoderRenderer mirrorLayer]; };
+    SillInputSetSession(_sillSession);
+    [LaptopKeyboardView setMacLabels:YES];
     _sillSession.onStarted = ^{
         StreamFrameViewController *me = weakSelf;
         if (me == nil) return;

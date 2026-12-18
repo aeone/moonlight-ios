@@ -2,6 +2,7 @@
 
 #import "LaptopKeyboardView.h"
 #import "Limelight.h"
+#import "SillInputHook.h"
 
 // A key: label, Windows virtual-key code, relative width, modifier flag (0 if none)
 typedef struct { const char *label; short vk; CGFloat width; char modifier; } KeyDef;
@@ -21,6 +22,18 @@ static const KeyDef row5[] = { MOD("ctrl",0xA2,1.3,0x02),MOD("win",0x5B,1.3,0x08
 static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
 #define ROW_COUNT 6
 
+static BOOL gMacLabels;
+static NSString *const kMacLabelsChanged = @"LaptopKeyboardMacLabelsChanged";
+
+static NSString *KeyTitle(const KeyDef *k) {
+    NSString *l = [NSString stringWithUTF8String:k->label];
+    if (!gMacLabels) return l;
+    if ([l isEqualToString:@"ctrl"]) return @"⌃ control";
+    if ([l isEqualToString:@"win"]) return @"⌘ cmd";
+    if ([l isEqualToString:@"alt"]) return @"⌥ option";
+    return l;
+}
+
 @implementation LaptopKeyboardView {
     NSMutableArray<UIButton *> *_buttons;
     NSMutableDictionary<NSNumber *, NSValue *> *_defs;   // tag -> KeyDef*
@@ -29,6 +42,19 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
     NSMutableSet<NSNumber *> *_lockedTags;               // latched modifiers that stay until tapped again (shift)
     NSMutableDictionary<NSNumber *, NSNumber *> *_pressStart;   // modifier tag -> touch-down time, while the finger is on it
     NSMutableSet<NSNumber *> *_heldTags;                 // modifiers held down by a finger (long press), released on lift
+}
+
++ (void)setMacLabels:(BOOL)mac {
+    if (gMacLabels == mac) return;
+    gMacLabels = mac;
+    [[NSNotificationCenter defaultCenter] postNotificationName:kMacLabelsChanged object:nil];
+}
+
+- (void)retitleKeys {
+    for (UIButton *b in _buttons) {
+        const KeyDef *k = [self defForButton:b];
+        if (k != NULL) [b setTitle:KeyTitle(k) forState:UIControlStateNormal];
+    }
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -47,7 +73,7 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
         for (const KeyDef *k = rows[r]; k->label != NULL; k++, tag++) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
             b.tag = tag;
-            [b setTitle:[NSString stringWithUTF8String:k->label] forState:UIControlStateNormal];
+            [b setTitle:KeyTitle(k) forState:UIControlStateNormal];
             b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
             b.titleLabel.adjustsFontSizeToFitWidth = YES;
             b.backgroundColor = k->modifier ? [UIColor colorWithWhite:0.28 alpha:1] : [UIColor colorWithWhite:0.22 alpha:1];
@@ -59,6 +85,7 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
             _defs[@(tag)] = [NSValue valueWithPointer:k];
         }
     }
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retitleKeys) name:kMacLabelsChanged object:nil];
     return self;
 }
 

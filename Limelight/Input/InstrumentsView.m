@@ -5,6 +5,7 @@
 #import "ControllerSupport.h"
 #import "Controller.h"
 #import "Limelight.h"
+#import "SillInputHook.h"
 @import WebKit;
 
 

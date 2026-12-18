@@ -9,6 +9,7 @@
 #import "RelativeTouchHandler.h"
 
 #include <Limelight.h>
+#import "SillInputHook.h"
 
 static const int REFERENCE_WIDTH = 1280;
 static const int REFERENCE_HEIGHT = 720;

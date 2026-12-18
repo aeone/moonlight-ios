@@ -2,6 +2,7 @@
 
 #import "TrackpadView.h"
 #import "Limelight.h"
+#import "SillInputHook.h"
 
 static const CGFloat TAP_MAX_DISTANCE = 10;       // points
 static const NSTimeInterval TAP_MAX_TIME = 0.25;  // seconds

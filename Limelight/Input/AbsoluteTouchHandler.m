@@ -9,6 +9,7 @@
 #import "AbsoluteTouchHandler.h"
 
 #include <Limelight.h>
+#import "SillInputHook.h"
 
 // How long the fingers must be stationary to start a right click
 #define LONG_PRESS_ACTIVATION_DELAY 0.650f

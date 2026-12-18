@@ -45,6 +45,15 @@ import StreamProtocol
     private var lastFrameAgeMs = 0
     private var viewport: (Double, Double)?
     private var sentViewport: (Double, Double)?
+    private var videoDims: (Int, Int) = (1920, 1080)
+
+    // Input (SillInput.swift), on the session queue too.
+    var inputQueue: DispatchQueue { queue }
+    /// Where the pointer is, as a fraction of the picture.
+    var cursor: (Double, Double) = (0.5, 0.5)
+    private var movePending = false
+    private var moveScheduled = false
+    private var inputsSent = 0
 
     /// Main queue only.
     private let layer = AVSampleBufferDisplayLayer()
@@ -203,6 +212,12 @@ import StreamProtocol
             guard payload.count == 8 else { return }
             let sent = Double(bitPattern: payload.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }.bigEndian)
             lastRTT = max(0, Int((Date().timeIntervalSince1970 - sent) * 1000))
+        case .macPointer:
+            // The Mac's own pointer (moved by its mouse, or where it landed): follow it, unless this
+            // device has sent input the host hadn't read yet when it said so.
+            guard let p = Wire.decode(MacPointer.self, from: payload), p.inside == true, let x = p.x, let y = p.y,
+                  (p.seen ?? 0) >= inputsSent, !movePending else { return }
+            cursor = (x, y)
         case .goodbye:
             let bye = Wire.decode(Goodbye.self, from: payload)
             if bye?.reason == "pairingRequired" || bye?.reason == "removed" {
@@ -213,6 +228,46 @@ import StreamProtocol
         default:
             break
         }
+    }
+
+    // MARK: Input
+
+    /// Units for a relative move: a 1920-wide picture, whatever the Mac's own size.
+    func videoAspectReference() -> (Double, Double) {
+        let (w, h) = videoDims
+        guard w > 0, h > 0 else { return (1920, 1080) }
+        return (1920, 1920 * Double(h) / Double(w))
+    }
+
+    /// Moves the pointer; moves go out at most once every 8 ms. Session queue.
+    func moveCursor(toX x: Double, y: Double) {
+        cursor = (min(1, max(0, x)), min(1, max(0, y)))
+        movePending = true
+        guard !moveScheduled else { return }
+        moveScheduled = true
+        queue.asyncAfter(deadline: .now() + 0.008) { [weak self] in
+            guard let self else { return }
+            self.moveScheduled = false
+            self.flushMove()
+        }
+    }
+
+    private func flushMove() {
+        guard movePending else { return }
+        movePending = false
+        send(.pointer(.move, x: cursor.0, y: cursor.1))
+    }
+
+    /// Sends an event after any pending move, so a click lands where the pointer is. Session queue.
+    func sendNow(_ event: InputEvent) {
+        flushMove()
+        send(event)
+    }
+
+    private func send(_ event: InputEvent) {
+        guard admitted, !ended, let c = connection else { return }
+        inputsSent += 1
+        SillHub.send(.input, Wire.encode(event), on: c)
     }
 
     // MARK: Video
@@ -231,6 +286,7 @@ import StreamProtocol
         formatDesc = desc
         waitingForKeyframe = true
         let dims = CMVideoFormatDescriptionGetDimensions(desc)
+        videoDims = (Int(dims.width), Int(dims.height))
         main {
             self.layer.flushAndRemoveImage()
             self.onVideoSize?(Int(dims.width), Int(dims.height))

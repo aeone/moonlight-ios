@@ -8,6 +8,7 @@
 
 #import "KeyboardSupport.h"
 #include <Limelight.h>
+#import "SillInputHook.h"
 
 @implementation KeyboardSupport
 
