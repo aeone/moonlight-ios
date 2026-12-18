@@ -1,0 +1,103 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>System</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#14110d;color:#e8dcc0;font:14px -apple-system,system-ui,sans-serif;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100%}
+nav{display:flex;border-bottom:1px solid #3a3224;flex:none}
+nav button{flex:1;padding:10px 4px;background:none;border:0;border-bottom:2px solid transparent;color:#9a8e74;font:inherit;font-size:14px}
+nav button.on{color:#f2c75c;border-bottom-color:#f2c75c}
+#body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 8px}
+.row{display:flex;align-items:center;gap:8px;padding:10px 8px;border-bottom:1px solid #2a2418;min-height:44px}
+.row.fg{background:#241d10}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t span{display:block;color:#9a8e74;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini{background:#2a2418;border:1px solid #3a3224;color:#e8dcc0;border-radius:8px;padding:8px 12px;font:inherit;min-width:40px}
+.mini.x{color:#e06b5a}
+h3{margin:12px 4px 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9a8e74;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+.grid button{background:#2a2418;border:1px solid #3a3224;color:#e8dcc0;border-radius:10px;padding:12px 8px;font:inherit;min-height:46px}
+.grid button:active,.mini:active{background:#4a3d22}
+input{width:100%;padding:10px 12px;margin:2px 0 6px;background:#0d0b08;border:1px solid #3a3224;border-radius:10px;color:#e8dcc0;font:inherit;font-size:16px}
+.empty{color:#9a8e74;padding:18px 8px}
+#toast{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);background:#f2c75c;color:#1a1409;padding:6px 14px;border-radius:14px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%}
+#toast.on{opacity:1}
+#pad{display:flex;gap:6px;padding:6px 8px;border-top:1px solid #3a3224;flex:none}
+#pad button{flex:1;background:#2a2418;border:1px solid #3a3224;color:#e8dcc0;border-radius:10px;padding:10px 0;font:inherit;font-size:16px}
+#pad button:active{background:#4a3d22}
+.note{color:#9a8e74;font-size:12px;padding:6px 8px}
+</style></head><body><div id="app">
+<nav id="nav"></nav><div id="body"></div><div id="pad" hidden></div></div><div id="toast"></div>
+<script>
+const TABS = [['win','Windows'],['keys','Keys'],['start','Start'],['tray','Tray']];
+let tab = localStorage.sysTab || 'win', timer = null, startItems = null, startQ = '', trayItems = null;
+const $ = s => document.querySelector(s), e = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1400); };
+const get = p => fetch(p, {cache: 'no-store'}).then(r => r.json());
+const post = (p, b) => fetch(p, {method: 'POST', headers: {'X-Sys': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(b || {})}).then(r => r.json()).catch(() => ({ok: false}));
+
+function nav() {
+  $('#nav').innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('');
+}
+$('#nav').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) go(b.dataset.t); });
+function go(t) { tab = t; localStorage.sysTab = t; clearInterval(timer); nav(); $('#pad').hidden = t !== 'tray'; render(); }
+
+async function render() {
+  const b = $('#body');
+  if (tab === 'win') {
+    const load = async () => {
+      let w; try { w = await get('sys/windows'); } catch (x) { b.innerHTML = '<div class="empty">Can’t reach the helper.</div>'; return; }
+      if (w.error) { b.innerHTML = `<div class="empty">${e(w.error)}</div>`; return; }
+      const top = b.scrollTop;
+      b.innerHTML = w.length ? w.map(x => `<div class="row ${x.fg ? 'fg' : ''}" data-id="${x.id}"><div class="t" data-a="focus"><b>${e(x.title)}</b><span>${e(x.exe)}${x.min ? ' · minimised' : ''}</span></div>` +
+        `<button class="mini" data-a="min">–</button><button class="mini x" data-a="close">✕</button></div>`).join('') : '<div class="empty">No windows.</div>';
+      b.scrollTop = top;
+    };
+    await load(); timer = setInterval(load, 2500);
+  } else if (tab === 'keys') {
+    const g = await get('sys/shortcuts');
+    b.innerHTML = g.map(x => `<h3>${e(x.group)}</h3><div class="grid">` + x.items.map(i => `<button data-k="${i.id}">${e(i.label)}</button>`).join('') + '</div>').join('');
+  } else if (tab === 'start') {
+    if (!startItems) { b.innerHTML = '<div class="empty">Loading…</div>'; startItems = await get('sys/start'); }
+    const draw = () => {
+      const q = startQ.toLowerCase(), list = startItems.filter(i => !q || i.name.toLowerCase().includes(q)).slice(0, 80);
+      $('#sl').innerHTML = list.length ? list.map(i => `<div class="row" data-id="${i.id}"><div class="t"><b>${e(i.name)}</b>${i.folder ? `<span>${e(i.folder)}</span>` : ''}</div></div>`).join('') : '<div class="empty">Nothing matches.</div>';
+    };
+    b.innerHTML = '<input id="q" type="search" placeholder="Search apps" autocapitalize="off" autocorrect="off"><div id="sl"></div>';
+    $('#q').value = startQ; $('#q').oninput = ev => { startQ = ev.target.value; draw(); };
+    draw();
+  } else if (tab === 'tray') {
+    const load = async fresh => {
+      b.innerHTML = '<div class="empty">Reading the tray…</div>';
+      trayItems = await get('sys/tray' + (fresh ? '?fresh=1' : ''));
+      b.innerHTML = '<div class="note">Tap an icon to click it. “Menu” opens its right-click menu on the stream; steer it with the arrows below.</div>' +
+        (trayItems.length ? trayItems.map(t => `<div class="row" data-i="${t.i}"><div class="t" data-a="left"><b>${e(t.name.split(/[(:.]/)[0].trim() || t.name)}</b><span>${e(t.name)}</span></div><button class="mini" data-a="right">Menu</button></div>`).join('') : '<div class="empty">No tray icons found.</div>') +
+        '<div class="row"><button class="mini" data-a="refresh">Refresh</button></div>';
+    };
+    window.loadTray = load; await load(false);
+    $('#pad').innerHTML = ['up:▲','down:▼','left:◀','right:▶','enter:⏎','esc:Esc'].map(s => { const [k, l] = s.split(':'); return `<button data-mk="${k}">${l}</button>`; }).join('');
+  }
+}
+$('#body').addEventListener('click', async ev => {
+  const row = ev.target.closest('.row'), btn = ev.target.closest('[data-a]'), kb = ev.target.closest('[data-k]');
+  if (kb) { const r = await post('sys/shortcut', {id: kb.dataset.k}); toast(r.ok ? kb.textContent : 'Failed'); return; }
+  if (tab === 'win' && row && btn) {
+    const id = +row.dataset.id, a = btn.dataset.a;
+    const r = await post(a === 'focus' ? 'sys/focus' : a === 'min' ? 'sys/minimize' : 'sys/close', {id});
+    toast(r.ok ? (a === 'focus' ? 'Switched' : a === 'min' ? 'Minimised' : 'Closing…') : 'Window is gone');
+  } else if (tab === 'start' && row) {
+    const r = await post('sys/launch', {id: row.dataset.id}); toast(r.ok ? 'Opening ' + row.querySelector('b').textContent : 'Failed');
+  } else if (tab === 'tray' && btn) {
+    const a = btn.dataset.a;
+    if (a === 'refresh') return window.loadTray(true);
+    const t = trayItems.find(x => x.i === +row.dataset.i);
+    const r = await post('sys/tray/open', {i: t.i, name: t.name, right: a === 'right'});
+    toast(r.ok ? (a === 'right' ? 'Menu opened' : 'Clicked') : 'Tray changed, refreshing…');
+    if (!r.ok) window.loadTray(true);
+  }
+});
+$('#pad').addEventListener('click', async ev => { const b = ev.target.closest('[data-mk]'); if (b) await post('sys/menukey', {k: b.dataset.mk}); });
+nav(); go(tab);
+</script></body></html>

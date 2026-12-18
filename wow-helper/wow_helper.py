@@ -18,6 +18,10 @@ Writes nothing to the game folder. Needs only Python 3.8+.
 """
 import argparse, json, os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+try:
+    import sysctl      # Windows desktop controls (System tab); absent on other platforms
+except Exception:
+    sysctl = None
 
 LINE = re.compile(rb'WCB1\|(\d+)\|(\d+)/(\d+)\|(.*)$')
 STATE = {}          # type -> {"doc": parsed, "at": time}
@@ -331,6 +335,11 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header('Content-Type', 'image/jpeg')
             self.send_header('Cache-Control', 'max-age=604800'); self.send_header('Content-Length', str(len(data)))
             self.end_headers(); self.wfile.write(data); return
+        if p.startswith('/sys/') and sysctl is not None:
+            body = self.sys_get(p)
+            if body is None: self.send_error(404); return
+            self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
         if p == '/state.json':
             body, ct = json.dumps(snapshot()).encode(), 'application/json'
         elif p == '/health':
@@ -350,6 +359,39 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', ct); self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def sys_get(self, p):
+        try:
+            if p == '/sys/windows': d = sysctl.windows()
+            elif p == '/sys/shortcuts': d = sysctl.shortcuts_json()
+            elif p == '/sys/start': d = sysctl.start_items()
+            elif p == '/sys/tray': d = sysctl.tray_items(fresh='fresh' in self.path)
+            else: return None
+        except Exception as ex:
+            d = {"error": str(ex)}
+        return json.dumps(d).encode()
+
+    def do_POST(self):
+        # Actions need a custom header: a web page on another site cannot send one without our consent.
+        p = self.path.split('?')[0]
+        if sysctl is None or not p.startswith('/sys/') or self.headers.get('X-Sys') != '1':
+            self.send_error(403); return
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+            a = json.loads(self.rfile.read(min(n, 4096)) or b'{}')
+            if p == '/sys/focus': ok = sysctl.focus(int(a['id']))
+            elif p == '/sys/minimize': ok = sysctl.minimize(int(a['id']))
+            elif p == '/sys/close': ok = sysctl.close(int(a['id']))
+            elif p == '/sys/shortcut': ok = sysctl.shortcut(str(a['id']))
+            elif p == '/sys/launch': ok = sysctl.launch(str(a['id']))
+            elif p == '/sys/menukey': ok = sysctl.menukey(str(a['k']))
+            elif p == '/sys/tray/open': ok = sysctl.tray_open(int(a['i']), str(a['name']), bool(a.get('right'))).get('ok', False)
+            else: self.send_error(404); return
+            body = json.dumps({"ok": bool(ok)}).encode()
+        except Exception as ex:
+            body = json.dumps({"ok": False, "error": str(ex)}).encode()
+        self.send_response(200); self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+
     def log_message(self, *a): pass
 
 if __name__ == '__main__':
