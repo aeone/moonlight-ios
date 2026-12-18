@@ -46,6 +46,7 @@ import StreamProtocol
     private var viewport: (Double, Double)?
     private var sentViewport: (Double, Double)?
     private var videoDims: (Int, Int) = (1920, 1080)
+    private var videoDimsMain: (Int, Int) = (1920, 1080)
 
     // Input (SillInput.swift), on the session queue too.
     var inputQueue: DispatchQueue { queue }
@@ -57,6 +58,12 @@ import StreamProtocol
 
     /// Main queue only.
     private let layer = AVSampleBufferDisplayLayer()
+    /// The pointer: the host never draws the Mac's cursor into the video, so the client does.
+    private let cursorLayer = CALayer()
+    private var cursorHotspot = CGPoint(x: 1, y: 1)
+    private var cursorSize = CGSize(width: 13, height: 20)   // Mac points
+    private var drawnCursor: (Double, Double) = (0.5, 0.5)
+    private var displayLink: CADisplayLink?
 
     @objc public init(macName: String, view: UIView) {
         self.name = macName
@@ -66,7 +73,15 @@ import StreamProtocol
         layer.videoGravity = .resize   // StreamView sizes the layer to the video's own aspect
         layer.isHidden = true
         view.layer.addSublayer(layer)
+        cursorLayer.contents = Self.arrowImage().cgImage
+        cursorLayer.contentsGravity = .resize
+        cursorLayer.zPosition = 1000
+        cursorLayer.isHidden = true
+        view.layer.addSublayer(cursorLayer)
         view.setNeedsLayout()
+        let link = CADisplayLink(target: CursorTick(self), selector: #selector(CursorTick.tick))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
     }
 
     private func main(_ block: @escaping () -> Void) { DispatchQueue.main.async(execute: block) }
@@ -101,6 +116,41 @@ import StreamProtocol
         queue.async { self.end(nil) }
         layer.flushAndRemoveImage()
         layer.removeFromSuperlayer()
+        cursorLayer.removeFromSuperlayer()
+        displayLink?.invalidate(); displayLink = nil
+    }
+
+    // MARK: Pointer drawing (main queue)
+
+    /// Puts the pointer over the picture where the session's cursor is; every screen refresh, so it
+    /// follows zoom and layout as well as moves.
+    fileprivate func placeCursor() {
+        guard shown, !layer.isHidden else { cursorLayer.isHidden = true; return }
+        let f = layer.frame
+        guard f.width > 1, f.height > 1 else { return }
+        let (vw, _) = videoDimsMain
+        let macPointsWide = Double(vw >= 2400 ? vw / 2 : max(vw, 1))
+        let scale = max(0.8, Double(f.width) / macPointsWide)   // never smaller than readable
+        let c = drawnCursor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cursorLayer.isHidden = false
+        cursorLayer.frame = CGRect(x: f.minX + CGFloat(c.0) * f.width - cursorHotspot.x * CGFloat(scale),
+                                   y: f.minY + CGFloat(c.1) * f.height - cursorHotspot.y * CGFloat(scale),
+                                   width: cursorSize.width * CGFloat(scale), height: cursorSize.height * CGFloat(scale))
+        CATransaction.commit()
+    }
+
+    private static func arrowImage() -> UIImage {
+        let size = CGSize(width: 13, height: 20)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: 1, y: 1)); p.addLine(to: CGPoint(x: 1, y: 16)); p.addLine(to: CGPoint(x: 5, y: 12.5))
+            p.addLine(to: CGPoint(x: 8, y: 19)); p.addLine(to: CGPoint(x: 10.5, y: 18)); p.addLine(to: CGPoint(x: 7.5, y: 11.5))
+            p.addLine(to: CGPoint(x: 12, y: 11.5)); p.close()
+            UIColor.black.setFill(); p.fill()
+            UIColor.white.setStroke(); p.lineWidth = 1.2; p.stroke()
+        }
     }
 
     /// The size of the stream's area in points; sent to the Mac as the viewport (debounced).
@@ -218,6 +268,15 @@ import StreamProtocol
             guard let p = Wire.decode(MacPointer.self, from: payload), p.inside == true, let x = p.x, let y = p.y,
                   (p.seen ?? 0) >= inputsSent, !movePending else { return }
             cursor = (x, y)
+            main { self.drawnCursor = (x, y) }
+        case .cursorShape:
+            guard let blob = CursorShapeBlob.decode(payload), let image = UIImage(data: blob.png),
+                  blob.size.width > 0, blob.size.height > 0 else { return }
+            main {
+                self.cursorLayer.contents = image.cgImage
+                self.cursorHotspot = blob.hotspot
+                self.cursorSize = blob.size
+            }
         case .goodbye:
             let bye = Wire.decode(Goodbye.self, from: payload)
             if bye?.reason == "pairingRequired" || bye?.reason == "removed" {
@@ -242,6 +301,8 @@ import StreamProtocol
     /// Moves the pointer; moves go out at most once every 8 ms. Session queue.
     func moveCursor(toX x: Double, y: Double) {
         cursor = (min(1, max(0, x)), min(1, max(0, y)))
+        let c = cursor
+        main { self.drawnCursor = c }
         movePending = true
         guard !moveScheduled else { return }
         moveScheduled = true
@@ -288,6 +349,7 @@ import StreamProtocol
         let dims = CMVideoFormatDescriptionGetDimensions(desc)
         videoDims = (Int(dims.width), Int(dims.height))
         main {
+            self.videoDimsMain = (Int(dims.width), Int(dims.height))
             self.layer.flushAndRemoveImage()
             self.onVideoSize?(Int(dims.width), Int(dims.height))
         }
@@ -344,6 +406,13 @@ import StreamProtocol
         lastKeyframeAsk = Date()
         SillHub.send(.keyframeRequest, Data(), on: c)
     }
+}
+
+/// The display link's target, so the link does not keep the session alive.
+private final class CursorTick: NSObject {
+    weak var session: SillSession?
+    init(_ s: SillSession) { session = s }
+    @objc func tick() { session?.placeCursor() }
 }
 
 private extension Array where Element == Data {
