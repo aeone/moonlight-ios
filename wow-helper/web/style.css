@@ -186,3 +186,12 @@ button.li.sel{background:#241f17;box-shadow:inset 3px 0 #d4a94a}
 .cmp{margin-top:3px;border-top:1px dashed #3a3022;padding-top:2px}
 .cmp .cr{font-size:10px;margin-top:2px}
 @media (max-width:340px){#tabs button{padding:0 3px;font-size:10px;letter-spacing:-.2px}}
+
+/* quests: stacked columns */
+.qc{overflow-y:auto;min-width:0}
+.qc.open{flex:1}
+.qc.strip{flex:0 0 38px;border-right:1px solid #3a3022;background:#15110c}
+.qc.c0.strip{flex-basis:34px}
+.sb{display:block;width:100%;background:none;border:0;border-bottom:1px solid #211c14;color:#b8ab8e;font:inherit;font-size:10px;padding:6px 1px;text-align:center;overflow:hidden;white-space:nowrap}
+.sb.on{background:#241f17;color:#f2c75c;box-shadow:inset 3px 0 #d4a94a}
+.sb.back{color:#d4a94a;font-size:14px;padding:4px 0}

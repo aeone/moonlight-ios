@@ -667,13 +667,32 @@ function renderQuests() {
   };
   let h;
   if (qWide()) {
-    // side by side: every zone with its quests on the left, the open quest on the right
-    let left = head;
-    for (const [z, list] of zs) {
-      left += `<div class="zh">${e(z)}${z === here ? ' <span class="tag">here</span>' : ''} <span class="dim">${list.length}</span></div>`;
-      for (const [q, i] of list) left += qrow(q, i, z, cur && cur[0] === q);
+    // three stacked columns: zones | quests in the zone | the quest. The columns to the left of the
+    // one in use shrink to a strip showing the first few characters; tap a strip to go back to it.
+    const zone = UI.q.zone, stage = cur ? 2 : zone != null ? 1 : 0;
+    const strip = (cls, items, act) => `<div class="qc strip ${cls}">${items}</div>`;
+    let c0 = '', c1 = '', c2 = '';
+    if (stage === 0) {
+      c0 = head;
+      for (const [z, list] of zs) {
+        const ready = list.filter(([q]) => q.ready || q.done).length;
+        c0 += `<button class="li" data-a="qzone" data-v="${e(z)}"><span class="m"><div>${e(z)}${z === here ? ' <span class="tag">here</span>' : ''}</div></span>` +
+          `<span class="r">${ready ? `<span class="ok">${ready} ready</span> · ` : ''}${list.length}</span><span class="go">›</span></button>`;
+      }
+    } else {
+      c0 = `<button class="sb back" data-a="qroot" title="all zones">‹</button>` + zs.map(([z]) => `<button class="sb ${z === zone ? 'on' : ''}" data-a="qzone" data-v="${e(z)}" title="${e(z)}">${e(z.slice(0, 3))}</button>`).join('');
+      const list = groups.get(zone);
+      if (stage === 1) {
+        c1 = `<div class="zh">${e(zone)} <span class="dim">${list.length}</span></div>` + list.map(([q, i]) => qrow(q, i, zone, false)).join('');
+      } else {
+        c1 = `<button class="sb back" data-a="qzone" data-v="${e(zone)}" title="quests in ${e(zone)}">‹</button>` + list.map(([q, i]) =>
+          `<button class="sb ${q === cur[0] ? 'on' : ''}" data-a="qopen" data-v="${e(qKey(q, i))}" data-z="${e(zone)}" title="${e(q.title)}"><span style="color:${diff(q.lv)}">${q.lv || ''}</span> ${e(q.title.slice(0, 3))}</button>`).join('');
+        c2 = questDetail(cur[0]);
+      }
     }
-    h = `<div class="qsplit"><div class="qm">${left}</div><div class="qdet">${cur ? questDetail(cur[0]) : '<div class="empty">select a quest on the left</div>'}</div></div>`;
+    h = `<div class="qsplit"><div class="qc c0 ${stage ? 'strip' : 'open'}">${c0}</div>` +
+      (stage >= 1 ? `<div class="qc c1 ${stage === 2 ? 'strip' : 'open'}">${c1}</div>` : '') +
+      (stage === 2 ? `<div class="qc c2 open">${c2}</div>` : '') + '</div>';
   } else if (UI.q.zone == null) {
     h = head;
     for (const [z, list] of zs) {
