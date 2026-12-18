@@ -113,8 +113,10 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
 // face buttons, right stick, start).
 - (void)layoutSplit {
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
-    CGFloat s = MIN(_sideWidth / 7.0, h / 10.0);
-    CGFloat oyy = (h - 10 * s) / 2;
+    // horizontal unit from the side width; vertical unit from the whole height, so the controls
+    // spread over the pane instead of huddling in a band
+    CGFloat s = _sideWidth / 7.0, sy = h / 10.0;
+    CGFloat oyy = 0;
     CGFloat oxL = (_sideWidth - 7 * s) / 2, oxR = w - _sideWidth + (_sideWidth - 7 * s) / 2;
     NSDictionary<NSString *, NSArray<NSNumber *> *> *L = @{
         @"LT": @[@0.2, @0.4, @3.0, @1.0], @"LB": @[@3.8, @0.4, @3.0, @1.0],
@@ -127,9 +129,9 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
     for (GPControl *c in _controls) {
         CGPoint p; CGSize size;
         if (c.kind == GPStick) {
-            CGFloat R_ = (c.isLeft ? 1.4 : 1.3) * s;
+            CGFloat R_ = (c.isLeft ? 1.75 : 1.6) * s;
             CGPoint g = c.isLeft ? CGPointMake(3.5, 3.4) : CGPointMake(3.5, 8.0);
-            p = CGPointMake((c.isLeft ? oxL : oxR) + g.x * s, oyy + g.y * s);
+            p = CGPointMake((c.isLeft ? oxL : oxR) + g.x * s, oyy + g.y * sy);
             size = CGSizeMake(R_ * 2, R_ * 2);
             c.radius = R_; c.hitRadius = R_ * 1.2;
         } else {
@@ -137,8 +139,10 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
             NSArray<NSNumber *> *q = L[key]; CGFloat ox = oxL;
             if (q == nil) { q = R[key]; ox = oxR; }
             // the table holds top-left x, y and a size; the view is placed by its centre
-            size = CGSizeMake(q[2].doubleValue * s, q[3].doubleValue * s);
-            p = CGPointMake(ox + q[0].doubleValue * s + size.width / 2, oyy + q[1].doubleValue * s + size.height / 2);
+            // round buttons grow 1.3x; the wide ones (triggers, back, start) keep their width, gain height
+            CGFloat k = c.wide ? 1.0 : 1.3, kh = c.wide ? 1.6 : 1.3;
+            size = CGSizeMake(q[2].doubleValue * s * k, q[3].doubleValue * s * kh);
+            p = CGPointMake(ox + (q[0].doubleValue + q[2].doubleValue / 2) * s, oyy + (q[1].doubleValue + q[3].doubleValue / 2) * sy);
             c.radius = MIN(size.width, size.height) / 2;
             c.hitRadius = c.wide ? MAX(size.width, size.height) * 0.55 : c.radius * 1.25;
         }
