@@ -81,7 +81,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     DeckView *_deck;
     InstrumentsView *_instruments;
     ZoomView *_zoomView;
-    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW companion page (port 8744), 5 zoom + minimap
+    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW companion page (port 8744), 5 zoom + minimap, 6 WoW page between the two halves of a gamepad
     UISegmentedControl *_modeControl;
     BOOL _halfFolded;     // hinge partly open
     BOOL _manualLaptop;   // the toggle button, for phones without a hinge
@@ -384,6 +384,13 @@ static int gLastRot;
     [self place:_modeControl rect:CGRectMake(px + 8, top + 3, w - 16, 32)];
     top += barH;
     bottomH -= barH;
+    if (_bottomMode == 6 && _gamepad != nil && _instruments != nil) {
+        CGFloat side = floor(w * 0.26);
+        [self place:_instruments rect:CGRectMake(px + side, top, w - 2 * side, bottomH)];
+        _gamepad.sideWidth = side;
+        [self place:_gamepad rect:CGRectMake(px, top, w, bottomH)];   // above the page; only its buttons take touches
+        return;
+    }
     if (_gamepad != nil || _deck != nil || _instruments != nil || _zoomView != nil) {
         UIView *alt = _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : _zoomView != nil ? (UIView *)_zoomView : (UIView *)_instruments;
         [self place:alt rect:CGRectMake(px, top, w, bottomH)];
@@ -439,7 +446,7 @@ static int gLastRot;
 // The row of buttons at the top of the bottom half: one per thing it can show.
 - (void)updateModeButtonInBounds:(CGRect)full {
     if (_modeControl == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom"];
+        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom", @"wowpad"];
         NSMutableArray *items = [NSMutableArray array];
         for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
         _modeControl = [[UISegmentedControl alloc] initWithItems:items];
@@ -465,6 +472,13 @@ static int gLastRot;
 - (void)installBottomViews {
     if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
         _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
+        [self.view addSubview:_gamepad];
+    } else if (_bottomMode == 6 && [_controllerSupport getOscController] != nil) {
+        _instruments = [[InstrumentsView alloc] initWithHost:self.streamConfig.host port:8744 key:@"WowCompanionURL"];
+        _instruments.fallbackURL = @"http://100.117.150.48:8744/";
+        [self.view addSubview:_instruments];
+        _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
+        _gamepad.sideWidth = 1;
         [self.view addSubview:_gamepad];
     } else if (_bottomMode == 5) {
         _zoomView = [[ZoomView alloc] initWithStreamView:_streamView];

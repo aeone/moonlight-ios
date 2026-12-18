@@ -103,8 +103,68 @@ typedef NS_ENUM(NSInteger, GPKind) { GPButton, GPStick, GPLeftTrigger, GPRightTr
     return c;
 }
 
+- (void)setSideWidth:(CGFloat)sideWidth {
+    _sideWidth = sideWidth;
+    self.backgroundColor = sideWidth > 0 ? [UIColor clearColor] : [UIColor colorWithWhite:0.09 alpha:1.0];
+    [self setNeedsLayout];
+}
+
+// Split layout: two 7 x 10 grids, left (LT LB, left stick, d-pad, back, guide) and right (RB RT,
+// face buttons, right stick, start).
+- (void)layoutSplit {
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    CGFloat s = MIN(_sideWidth / 7.0, h / 10.0);
+    CGFloat oyy = (h - 10 * s) / 2;
+    CGFloat oxL = (_sideWidth - 7 * s) / 2, oxR = w - _sideWidth + (_sideWidth - 7 * s) / 2;
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *L = @{
+        @"LT": @[@0.2, @0.4, @3.0, @1.0], @"LB": @[@3.8, @0.4, @3.0, @1.0],
+        @"▲": @[@2.85, @5.6, @1.3, @1.3], @"◀": @[@1.55, @6.9, @1.3, @1.3], @"▶": @[@4.15, @6.9, @1.3, @1.3], @"▼": @[@2.85, @8.2, @1.3, @1.3],
+        @"back": @[@0.1, @9.0, @1.9, @0.8], @"guide": @[@4.6, @9.0, @1.0, @1.0] };
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *R = @{
+        @"RB": @[@0.2, @0.4, @3.0, @1.0], @"RT": @[@3.8, @0.4, @3.0, @1.0],
+        @"Y": @[@2.75, @1.6, @1.5, @1.5], @"X": @[@1.2, @3.05, @1.5, @1.5], @"B": @[@4.3, @3.05, @1.5, @1.5], @"A": @[@2.75, @4.5, @1.5, @1.5],
+        @"start": @[@5.0, @9.1, @1.9, @0.8] };
+    for (GPControl *c in _controls) {
+        CGPoint p; CGSize size;
+        if (c.kind == GPStick) {
+            CGFloat R_ = (c.isLeft ? 1.4 : 1.3) * s;
+            CGPoint g = c.isLeft ? CGPointMake(3.5, 3.4) : CGPointMake(3.5, 8.0);
+            p = CGPointMake((c.isLeft ? oxL : oxR) + g.x * s, oyy + g.y * s);
+            size = CGSizeMake(R_ * 2, R_ * 2);
+            c.radius = R_; c.hitRadius = R_ * 1.2;
+        } else {
+            NSString *key = c.kind == GPLeftTrigger ? @"LT" : c.kind == GPRightTrigger ? @"RT" : c.label;
+            NSArray<NSNumber *> *q = L[key]; CGFloat ox = oxL;
+            if (q == nil) { q = R[key]; ox = oxR; }
+            p = CGPointMake(ox + q[0].doubleValue * s, oyy + q[1].doubleValue * s);
+            size = CGSizeMake(q[2].doubleValue * s, q[3].doubleValue * s);
+            c.radius = MIN(size.width, size.height) / 2;
+            c.hitRadius = c.wide ? MAX(size.width, size.height) * 0.55 : c.radius * 1.25;
+        }
+        c.center = p;
+        c.view.bounds = CGRectMake(0, 0, size.width, size.height);
+        c.view.center = p;
+        c.view.layer.cornerRadius = c.wide ? size.height / 2 : size.width / 2;
+        UIView *lab = [c.view viewWithTag:1];
+        lab.frame = c.view.bounds;
+        ((UILabel *)lab).font = [UIFont systemFontOfSize:MAX(10, MIN(size.height * 0.42, 20)) weight:UIFontWeightBold];
+        if (c.thumb) {
+            CGFloat tr = c.radius * 0.5;
+            c.thumb.bounds = CGRectMake(0, 0, tr * 2, tr * 2);
+            c.thumb.layer.cornerRadius = tr;
+            c.thumb.center = CGPointMake(size.width / 2, size.height / 2);
+        }
+    }
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (_sideWidth > 0 && [self controlAt:point] == nil) return nil;
+    return [super hitTest:point withEvent:event];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
+    if (_sideWidth > 0) { [self layoutSplit]; return; }
     // Design on an 18 x 10 grid, scaled to fit and centred, so nothing can overlap
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
     CGFloat s = MIN(w / 18.0, h / 10.0);
