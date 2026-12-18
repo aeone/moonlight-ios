@@ -270,7 +270,7 @@ enum SillMenus {
                 r.frame = CGRect(x: 8, y: y, width: w - 16, height: rh)
                 y += rh + 8
             }
-            if i == 1 {   // the size, under the Virtual Desktop's switch
+            if i == 0 {   // the window size, under the Virtual Display's switch
                 let sh = sizeRow.height(for: w - 16)
                 sizeRow.frame = CGRect(x: 8, y: y, width: w - 16, height: sh)
                 y += sh + 8
@@ -461,7 +461,7 @@ enum SillMenus {
         var vdNote = vd?.note
         if vdNote == nil, let size = vd?.size, vd?.shown == true { vdNote = "Showing at \(size)\(vd?.hz.map { ", \($0) Hz" } ?? "")." }
         macRows[1].set(on: set?.virtualDesktop ?? false, enabled: paired && (vd?.available ?? true), note: vdNote)
-        sizeRow.reload(macHasDesktop: set?.virtualDesktop != nil, now: vd?.size)
+        sizeRow.reload()
         macRows[2].isHidden = set?.directWireless == nil
         macRows[2].set(on: set?.directWireless ?? false, enabled: paired && st?.away == nil,
                        note: paired ? nil : "Only a paired device at home can change it.")
@@ -513,7 +513,7 @@ private final class WindowCell: UICollectionViewCell {
     }
 }
 
-/// The Virtual Desktop's size: a pop-up of sizes, kept on this device and sent as the space its picture has.
+/// The size of a window on the Virtual Display: a pop-up of zooms, kept on this device and sent as the viewport's scale.
 private final class SizeRow: UIView {
     private let title = UILabel()
     private let detail = UILabel()
@@ -523,40 +523,33 @@ private final class SizeRow: UIView {
         super.init(frame: .zero)
         backgroundColor = UIColor(white: 0.16, alpha: 1)
         layer.cornerRadius = 10
-        title.text = "Desktop size"
+        title.text = "Window size"
         title.font = .systemFont(ofSize: 16, weight: .semibold)
         title.textColor = .white
         detail.font = .systemFont(ofSize: 13)
         detail.textColor = UIColor(white: 0.65, alpha: 1)
         detail.numberOfLines = 0
+        detail.text = "How large the Mac makes a window on the Virtual Display, compared with the room here. Larger fits more on it, drawn smaller."
         picker.showsMenuAsPrimaryAction = true
         picker.changesSelectionAsPrimaryAction = true
         addSubview(title); addSubview(detail); addSubview(picker)
-        buildMenu()
+        reload()
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 
-    private func buildMenu() {
-        let current = SillSession.desktopSize
-        picker.menu = UIMenu(children: SillSession.desktopSizes.map { size in
-            UIAction(title: Self.words(size), state: size == current ? .on : .off) { _ in
-                SillSession.desktopSize = size
+    func reload() {
+        let current = SillSession.windowZoom
+        picker.menu = UIMenu(children: SillSession.windowZooms.map { zoom in
+            UIAction(title: Self.words(zoom), state: zoom == current ? .on : .off) { _ in
+                SillSession.windowZoom = zoom
             }
         })
-    }
-
-    static func words(_ size: String) -> String {
-        guard let (w, h) = SillSession.parseSize(size) else { return "Fit this screen" }
-        return "\(Int(w)) × \(Int(h))"
-    }
-
-    func reload(macHasDesktop: Bool, now: String?) {
-        var text = "Sets the Virtual Desktop, and windows on the Virtual Display, to this size (in Mac points, sharp at 2x). The picture is scaled to fit here. A Mac takes a new size at once while it shows the desktop, else the next time it makes it."
-        if let now, let s = VirtualDesktopState.parse(now) { text += "\nNow: \(s.widthPt) × \(s.heightPt)." }
-        if !macHasDesktop { text += "\nThis Mac's Sill has no Virtual Desktop yet (0.6 or later has it); the size still applies to its Virtual Display." }
-        detail.text = text
         setNeedsLayout()
+    }
+
+    static func words(_ zoom: Double) -> String {
+        zoom == 1 ? "Fit this room" : String(format: "%g× larger", zoom)
     }
 
     func height(for w: CGFloat) -> CGFloat {
