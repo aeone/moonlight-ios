@@ -288,6 +288,9 @@ static CGFloat gNativeW = 1920;
     return MAX(1, gNativeW / (fit.width * UIScreen.mainScreen.scale));
 }
 
+- (CGFloat)currentZoom { return gZoom; }
+- (CGPoint)currentZoomCenter { return gZoomCenter; }
+
 - (CGRect)zoomViewport {
     if (gZoom <= 1.001) return CGRectMake(0, 0, 1, 1);
     CGSize win = [self zoomWindowForZoom:gZoom];

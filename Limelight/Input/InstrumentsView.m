@@ -1,6 +1,7 @@
 //  InstrumentsView.m
 
 #import "InstrumentsView.h"
+#import "SVGIcon.h"
 @import WebKit;
 
 
@@ -34,7 +35,14 @@
         host = [host componentsSeparatedByString:@":"].firstObject;
     }
     self.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
-    _web = [[WKWebView alloc] initWithFrame:CGRectZero];
+    // No double-tap or pinch zoom inside the pages: they are controls, not documents
+    WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+    NSString *js = @"var s=document.createElement('style');s.textContent='html,body{touch-action:manipulation}';(document.head||document.documentElement).appendChild(s);"
+                   @"var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
+                   @"m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';";
+    [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
+    _web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:cfg];
+    _web.scrollView.pinchGestureRecognizer.enabled = NO;
     _web.navigationDelegate = self;
     _web.opaque = NO;
     _web.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
@@ -235,7 +243,10 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
     for (NSDictionary *p in SettingsPages()) {
         if (i == 1) {
             [_rows addObject:[self label:@"Other" size:20 color:fg bold:YES]];
-            [_rows addObject:[self button:@"Open the Star Citizen telemetry deck" action:@selector(openTelemetry) tag:0]];
+            UIButton *sc = [self button:@"  Open the Star Citizen telemetry deck" action:@selector(openTelemetry) tag:0];
+            [sc setImage:[SVGIcon imageNamed:@"ship" pointSize:22] forState:UIControlStateNormal];
+            sc.tintColor = [UIColor colorWithRed:0.4 green:0.75 blue:1 alpha:1];
+            [_rows addObject:sc];
         }
         NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:p[@"key"]];
         NSString *def = _host.length ? [NSString stringWithFormat:@"http://%@:%@/", _host, p[@"port"]] : @"(no stream host)";
@@ -294,7 +305,7 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
     CGFloat pad = 16, w = MIN(self.bounds.size.width - 2 * pad, 520), y = pad;
     for (UIView *v in _rows) {
         CGFloat h = [v isKindOfClass:UIButton.class] ? 38 : ceil([v sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)].height);
-        CGFloat bw = [v isKindOfClass:UIButton.class] ? MIN(w, 260) : w;
+        CGFloat bw = [v isKindOfClass:UIButton.class] ? MIN(w, 320) : w;
         v.frame = CGRectMake(pad, y, bw, h);
         y += h + ([v isKindOfClass:UIButton.class] ? 8 : 4);
         if ([v isKindOfClass:UILabel.class] && ((UILabel *)v).font.pointSize >= 15) y += 2;

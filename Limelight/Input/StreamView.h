@@ -37,6 +37,8 @@
 - (void)setZoom:(CGFloat)zoom center:(CGPoint)center;
 - (CGFloat)zoomForNativePixels;   // the factor at which one video pixel is one screen pixel
 - (CGRect)zoomViewport;           // the visible part of the video, 0..1
+- (CGFloat)currentZoom;
+- (CGPoint)currentZoomCenter;
 
 #if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;

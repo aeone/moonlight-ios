@@ -105,7 +105,7 @@ static int gLastRot;
 - (UISegmentedControl *)control { return _control; }
 
 // The tabs, left to right
-static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @2, @4, @5, @6, @8, @7]; }
+static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @2, @4, @6, @5, @7]; }
 
 // The keyboard, the gamepad and the zoom minimap each can be in only one pane at a time
 + (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : 0; }
@@ -119,7 +119,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @2, @4, @5, @6, @8
     UIView *host = vc.view;
     ControllerSupport *cs = [vc paneControllerSupport];
     if (_control == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"shield", @"zoom", @"wowpad", @"system", @"cog"];
+        NSArray *icons = @[@"keyboard", @"gamepad", @"system", @"buttons", @"wow", @"wowpad", @"zoom", @"cog"];
         NSMutableArray *items = [NSMutableArray array];
         for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
         _control = [[UISegmentedControl alloc] initWithItems:items];
@@ -335,6 +335,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @2, @4, @5, @6, @8
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [ZoomView releaseHoldOnStream:_streamView];   // a held zoom does not outlive the stream
     if (self.isMovingFromParentViewController || self.navigationController == nil) {
         [[NSNotificationCenter defaultCenter] removeObserver:self name:ExternalDisplayChangedNotification object:nil];
         UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;

@@ -6,13 +6,15 @@
 #import "Limelight.h"
 @import AVFoundation;
 
+static BOOL gHeld;
+
 @implementation ZoomView {
     __weak StreamView *_stream;
     UIView *_mapBox;
     AVSampleBufferDisplayLayer *_mirror;
     CAShapeLayer *_viewport;
     UILabel *_label;
-    UIButton *_plus, *_minus, *_native, *_fit;
+    UIButton *_plus, *_minus, *_native, *_fit, *_hold;
     CGFloat _zoom, _nativeZoom;
     CGPoint _center;
 }
@@ -51,11 +53,39 @@
     _minus = [self button:@"−" action:@selector(zoomOut)];
     _native = [self button:@"100%" action:@selector(goNative)];
     _fit = [self button:@"Fit" action:@selector(goFit)];
+    _hold = [self button:@"Hold" action:@selector(toggleHold)];
 
     _center = CGPointMake(0.5, 0.5);
     _zoom = 1;
-    dispatch_async(dispatch_get_main_queue(), ^{ [self goNative]; });
+    if (gHeld) {
+        // pick up where the held zoom is
+        _zoom = MAX(1, [streamView currentZoom]);
+        _center = [streamView currentZoomCenter];
+        _nativeZoom = [streamView zoomForNativePixels];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self apply]; });
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self goNative]; });
+    }
+    [self styleHold];
     return self;
+}
+
+- (void)styleHold {
+    [_hold setTitle:gHeld ? @"Held" : @"Hold" forState:UIControlStateNormal];
+    _hold.backgroundColor = gHeld ? [UIColor colorWithRed:0.75 green:0.58 blue:0.05 alpha:1] : [UIColor colorWithWhite:0.25 alpha:1];
+}
+
+- (void)toggleHold {
+    gHeld = !gHeld;
+    [self styleHold];
+}
+
++ (BOOL)held { return gHeld; }
+
++ (void)releaseHoldOnStream:(StreamView *)streamView {
+    if (!gHeld) return;
+    gHeld = NO;
+    [streamView setZoom:1 center:CGPointMake(0.5, 0.5)];
 }
 
 - (UIButton *)button:(NSString *)title action:(SEL)sel {
@@ -108,7 +138,8 @@
     _plus.frame = CGRectMake(x, y, col, bh); y += bh + 8;
     _minus.frame = CGRectMake(x, y, col, bh); y += bh + 8;
     _native.frame = CGRectMake(x, y, col, bh); y += bh + 8;
-    _fit.frame = CGRectMake(x, y, col, bh);
+    _fit.frame = CGRectMake(x, y, col, bh); y += bh + 8;
+    _hold.frame = CGRectMake(x, y, col, bh);
     [self apply];
 }
 
@@ -129,7 +160,7 @@
 
 - (void)stop {
     [VideoDecoderRenderer setMirrorLayer:nil];
-    [_stream setZoom:1 center:CGPointMake(0.5, 0.5)];
+    if (!gHeld) [_stream setZoom:1 center:CGPointMake(0.5, 0.5)];
 }
 
 @end
