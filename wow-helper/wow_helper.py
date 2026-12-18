@@ -22,6 +22,10 @@ try:
     import sysctl      # Windows desktop controls (System tab); absent on other platforms
 except Exception:
     sysctl = None
+try:
+    import sc as scactions   # Star Citizen action list (/sc/actions)
+except ImportError:
+    scactions = None
 
 LINE = re.compile(rb'WCB1\|(\d+)\|(\d+)/(\d+)\|(.*)$')
 STATE = {}          # type -> {"doc": parsed, "at": time}
@@ -340,7 +344,10 @@ class H(BaseHTTPRequestHandler):
             if body is None: self.send_error(404); return
             self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
-        if p == '/state.json':
+        if p == '/sc/actions' and scactions is not None:
+            try: body, ct = json.dumps(scactions.build()).encode(), 'application/json'
+            except Exception as ex: body, ct = json.dumps({"error": str(ex)}).encode(), 'application/json'
+        elif p == '/state.json':
             body, ct = json.dumps(snapshot()).encode(), 'application/json'
         elif p == '/health':
             body, ct = json.dumps(health()).encode(), 'application/json'

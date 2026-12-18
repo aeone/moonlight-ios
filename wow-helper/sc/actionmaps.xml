@@ -1,0 +1,554 @@
+<ActionMaps>
+ <ActionProfiles version="1" optionsVersion="2" rebindVersion="2" profileName="default">
+  <deviceoptions name="Controller (Gamepad)">
+   <option input="thumbl" deadzone="0.089899994"/>
+   <option input="thumbr" deadzone="0.12586001"/>
+  </deviceoptions>
+  <deviceoptions name="Mouse">
+   <option input="@pause_OptionsMouseSmoothing" saturation="0"/>
+   <option input="@pause_OptionsMouseSmoothing" saturation="0"/>
+   <option input="@pause_OptionsMouseAcceleration" acceleration="0"/>
+  </deviceoptions>
+  <options type="keyboard" instance="1" Product="Keyboard  {6F1D2B61-D5A0-11CF-BFC7-444553540000}">
+   <flight_view_pitch invert="0"/>
+   <mgv_view_pitch invert="0"/>
+  </options>
+  <options type="gamepad" instance="1" Product="Controller (Gamepad)">
+   <fps exponent="2.4000001"/>
+   <fps_view exponent="1.6">
+    <nonlinearity_curve />
+   </fps_view>
+   <fps_view_pitch invert="0"/>
+   <fps_move exponent="1">
+    <nonlinearity_curve>
+     <point in="0" out="0"/>
+     <point in="0.1" out="0.0039810711"/>
+     <point in="0.2" out="0.021012221"/>
+     <point in="0.30000001" out="0.055602074"/>
+     <point in="0.40000001" out="0.11090317"/>
+     <point in="0.5" out="0.18946455"/>
+     <point in="0.60000002" out="0.29346952"/>
+     <point in="0.69999999" out="0.42484966"/>
+     <point in="0.80000001" out="0.58535045"/>
+     <point in="0.90000004" out="0.77657259"/>
+     <point in="1" out="1"/>
+    </nonlinearity_curve>
+   </fps_move>
+   <fps_view_roll exponent="1.2"/>
+   <eva_move_strafe_lateral exponent="1.2"/>
+   <flight_move_pitch invert="0"/>
+   <flight_move_roll exponent="2.4000001">
+    <nonlinearity_curve />
+   </flight_move_roll>
+   <flight_view exponent="1"/>
+   <flight_view_pitch>
+    <nonlinearity_curve />
+   </flight_view_pitch>
+   <flight_view_yaw>
+    <nonlinearity_curve />
+   </flight_view_yaw>
+   <turret exponent="2"/>
+   <mgv_view_pitch invert="0" exponent="1.1">
+    <nonlinearity_curve />
+   </mgv_view_pitch>
+   <mgv_view_yaw exponent="2.5">
+    <nonlinearity_curve />
+   </mgv_view_yaw>
+   <mgv_move_pitch exponent="1.5">
+    <nonlinearity_curve />
+   </mgv_move_pitch>
+   <mgv_move_yaw exponent="1.5">
+    <nonlinearity_curve />
+   </mgv_move_yaw>
+  </options>
+  <options type="joystick" instance="1"/>
+  <options type="joystick" instance="2"/>
+  <options type="joystick" instance="3"/>
+  <options type="joystick" instance="4"/>
+  <options type="joystick" instance="5"/>
+  <options type="joystick" instance="6"/>
+  <options type="joystick" instance="7"/>
+  <options type="joystick" instance="8"/>
+  <modifiers />
+  <actionmap name="seat_general">
+   <action name="v_operator_mode_cycle_forward">
+    <rebind input="gp1_shoulderl+x"/>
+   </action>
+   <action name="v_toggle_missile_mode">
+    <rebind input="gp1_x"/>
+   </action>
+   <action name="v_toggle_quantum_mode">
+    <rebind input="gp1_a"/>
+   </action>
+   <action name="v_toggle_scan_mode">
+    <rebind input="gp1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_general">
+   <action name="v_toggle_all_doorlocks">
+    <rebind input="kb1_8"/>
+   </action>
+   <action name="v_toggle_all_doors">
+    <rebind input="kb1_7"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_movement">
+   <action name="v_autoland">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_ifcs_gsafe_off">
+    <rebind input="kb1_ralt+r"/>
+   </action>
+   <action name="v_ifcs_vector_decoupling_toggle">
+    <rebind input="gp1_thumbr"/>
+   </action>
+   <action name="v_lock_rotation">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="v_master_mode_cycle_long">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_shoulderl+x"/>
+   </action>
+   <action name="v_roll">
+    <rebind input="gp1_thumblx"/>
+   </action>
+   <action name="v_roll_left">
+    <rebind input="kb1_a"/>
+   </action>
+   <action name="v_roll_right">
+    <rebind input="kb1_d"/>
+   </action>
+   <action name="v_strafe_lateral">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_strafe_left">
+    <rebind input="kb1_q"/>
+   </action>
+   <action name="v_strafe_right">
+    <rebind input="kb1_e"/>
+   </action>
+   <action name="v_strafe_vertical">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_toggle_jump_request">
+    <rebind input="gp1_triggerr_btn"/>
+   </action>
+   <action name="v_toggle_landing_system">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_toggle_yaw_roll_swap">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_yaw">
+    <rebind input="gp1_thumbrx"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_docking">
+   <action name="v_dock_toggle_view">
+    <rebind input="kb1_lalt+0"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_targeting">
+   <action name="v_target_pin_selected">
+    <rebind input="kb1_4"/>
+   </action>
+   <action name="v_target_toggle_pin_index_1">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="v_target_toggle_pin_index_1_hold">
+    <rebind input="kb1_1"/>
+   </action>
+   <action name="v_target_toggle_pin_index_2">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="v_target_toggle_pin_index_2_hold">
+    <rebind input="kb1_2"/>
+   </action>
+   <action name="v_target_toggle_pin_index_3">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="v_target_toggle_pin_index_3_hold">
+    <rebind input="kb1_3"/>
+   </action>
+   <action name="v_target_unlock">
+    <rebind input="gp1_dpad_up" multiTap="2"/>
+   </action>
+   <action name="v_target_unpin_selected">
+    <rebind input="kb1_9"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_targeting_advanced">
+   <action name="v_target_cycle_friendly_fwd">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_dpad_left"/>
+   </action>
+   <action name="v_target_cycle_hostile_fwd">
+    <rebind input="gp1_dpad_right"/>
+   </action>
+   <action name="v_target_cycle_in_view_reset">
+    <rebind input="gp1_dpad_up"/>
+   </action>
+   <action name="v_target_cycle_subitem_fwd">
+    <rebind input="gp1_dpad_down"/>
+   </action>
+   <action name="v_target_cycle_subitem_reset">
+    <rebind input="gp1_dpad_down" multiTap="2"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_target_hailing">
+   <action name="v_target_hail">
+    <rebind input="kb1_6"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_radar">
+   <action name="v_invoke_ping">
+    <rebind input="gp1_b"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_scanning">
+   <action name="v_dec_scan_focus_level">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_inc_scan_focus_level">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_scanning_trigger_scan">
+    <rebind input="gp1_triggerr_btn"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_mining">
+   <action name="v_decrease_mining_throttle">
+    <rebind input="kb1_mwheel_down"/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_increase_mining_throttle">
+    <rebind input="kb1_mwheel_up"/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="v_toggle_mining_laser_fire">
+    <rebind input="gp1_triggerr_btn"/>
+   </action>
+   <action name="v_toggle_mining_laser_type">
+    <rebind input="gp1_triggerl_btn"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_salvage">
+   <action name="tractor_beam_vehicle_decrease_distance">
+    <rebind input="kb1_mwheel_down"/>
+   </action>
+   <action name="tractor_beam_vehicle_increase_distance">
+    <rebind input="kb1_mwheel_up"/>
+   </action>
+   <action name="v_salvage_cycle_modifiers_left">
+    <rebind input="kb1_lalt+1"/>
+   </action>
+   <action name="v_salvage_cycle_modifiers_right">
+    <rebind input="kb1_lalt+2"/>
+   </action>
+   <action name="v_salvage_decrease_beam_spacing">
+    <rebind input="kb1_lalt+mwheel_up"/>
+   </action>
+   <action name="v_salvage_increase_beam_spacing">
+    <rebind input="kb1_lalt+mwheel_down"/>
+   </action>
+   <action name="v_salvage_toggle_beam_spacing_axis">
+    <rebind input="gp1_shoulderl+y"/>
+   </action>
+   <action name="v_salvage_toggle_fire_disintegrate">
+    <rebind defaultInput=" " input="kb1_lalt+3"/>
+   </action>
+   <action name="v_salvage_toggle_fire_fracture">
+    <rebind defaultInput=" " input="kb1_c"/>
+   </action>
+   <action name="v_salvage_toggle_fire_left">
+    <rebind input="gp1_triggerl_btn"/>
+   </action>
+   <action name="v_salvage_toggle_fire_right">
+    <rebind input="gp1_triggerr_btn"/>
+   </action>
+   <action name="v_salvage_toggle_gimbal_mode">
+    <rebind input="gp1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="turret_movement">
+   <action name="turret_gyromode">
+    <rebind input="kb1_q"/>
+   </action>
+   <action name="turret_remote_exit">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="turret_toggle_mouse_mode">
+    <rebind input="kb1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="turret_advanced">
+   <action name="turret_change_position">
+    <rebind input="gp1_x"/>
+   </action>
+   <action name="turret_esp_toggle">
+    <rebind input="kb1_lctrl"/>
+   </action>
+   <action name="turret_recenter">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_a"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_weapons">
+   <action name="v_weapon_pip_combination_type_set_combined_weapon_group">
+    <rebind input="kb1_ralt+r"/>
+   </action>
+   <action name="v_weapon_pip_prec_line_on">
+    <rebind input="kb1_ralt+r"/>
+   </action>
+   <action name="v_weapon_pip_set_lag">
+    <rebind input="kb1_ralt+r"/>
+   </action>
+   <action name="v_weapon_pip_toggle_lead_lag">
+    <rebind input="gp1_shoulderl+thumbr"/>
+   </action>
+   <action name="v_weapon_ui_scale_on">
+    <rebind input="kb1_ralt+r"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_missiles">
+   <action name="v_weapon_decrease_max_missiles">
+    <rebind input="kb1_mwheel_down"/>
+   </action>
+   <action name="v_weapon_increase_max_missiles">
+    <rebind input="kb1_mwheel_up"/>
+   </action>
+  </actionmap>
+  <actionmap name="spaceship_defensive">
+   <action name="v_weapon_countermeasure_decoy_launch">
+    <rebind input="gp1_a"/>
+   </action>
+   <action name="v_weapon_countermeasure_decoy_launch_panic">
+    <rebind input="kb1_rshift+h"/>
+   </action>
+  </actionmap>
+  <actionmap name="lights_controller">
+   <action name="v_lights">
+    <rebind input="gp1_b" activationMode="double_tap"/>
+   </action>
+  </actionmap>
+  <actionmap name="player">
+   <action name="ammoRepool">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_shoulderl+x"/>
+   </action>
+   <action name="crouch">
+    <rebind input="kb1_lctrl"/>
+   </action>
+   <action name="customize">
+    <rebind input="kb1_f9"/>
+    <rebind input="gp1_shoulderl+y"/>
+   </action>
+   <action name="downedRevivalRequest">
+    <rebind input="kb1_o"/>
+   </action>
+   <action name="drop">
+    <rebind input="kb1_n"/>
+   </action>
+   <action name="gp_crouch">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="gp_jump">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="leanright">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="ledgegrab">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="melee_AttackSyringeStab">
+    <rebind input="gp1_triggerl_btn"/>
+   </action>
+   <action name="prone">
+    <rebind input="kb1_c"/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="selectUnarmedCombat">
+    <rebind input="kb1_2"/>
+   </action>
+   <action name="select_meleeweapon_pit">
+    <rebind input="kb1_2"/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="select_primary_pit">
+    <rebind input="gp1_dpad_up"/>
+   </action>
+   <action name="select_secondary_pit">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="select_sidearm_pit">
+    <rebind input="gp1_dpad_left"/>
+   </action>
+   <action name="thirdperson">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="throw_overhand">
+    <rebind input="gp1_triggerr_btn"/>
+   </action>
+   <action name="throw_underhand">
+    <rebind input="gp1_triggerl_btn"/>
+   </action>
+   <action name="toggleEquipHelmet">
+    <rebind input="kb1_u"/>
+   </action>
+   <action name="toggle_flashlight">
+    <rebind input="gp1_b" activationMode="double_tap"/>
+   </action>
+   <action name="weapon_auxiliary_action">
+    <rebind input="kb1_j"/>
+   </action>
+  </actionmap>
+  <actionmap name="zero_gravity_eva">
+   <action name="eva_roll">
+    <rebind input="gp1_thumblx"/>
+   </action>
+   <action name="eva_roll_left">
+    <rebind input="kb1_a"/>
+   </action>
+   <action name="eva_roll_right">
+    <rebind input="kb1_d"/>
+   </action>
+   <action name="eva_strafe_lateral">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="eva_strafe_left">
+    <rebind input="kb1_q"/>
+   </action>
+   <action name="eva_strafe_right">
+    <rebind input="kb1_e"/>
+   </action>
+   <action name="eva_strafe_vertical">
+    <rebind input="gp1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="zero_gravity_traversal">
+   <action name="zgt_detach">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_b"/>
+   </action>
+  </actionmap>
+  <actionmap name="vehicle_general">
+   <action name="v_horn">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_thumbr"/>
+   </action>
+   <action name="v_toggle_all_doorlocks">
+    <rebind input="kb1_8"/>
+   </action>
+   <action name="v_toggle_all_doors">
+    <rebind input="kb1_7"/>
+   </action>
+  </actionmap>
+  <actionmap name="spectator">
+   <action name="spectate_gen_nextmode">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="spectate_next_target">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="spectate_prev_target">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="spectate_rotatepitch_mouse">
+    <rebind input="mo1_ "/>
+   </action>
+   <action name="spectate_rotateyaw_mouse">
+    <rebind input="mo1_ "/>
+   </action>
+   <action name="spectate_toggle_hud">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="spectate_toggle_lock_target">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="spectate_zoom">
+    <rebind input="mo1_ "/>
+   </action>
+   <action name="spectate_zoom_in">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="spectate_zoom_out">
+    <rebind input="gp1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="default">
+   <action name="respawn">
+    <rebind input="gp1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="player_input_optical_tracking">
+   <action name="foip_cyclechannel">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="foip_pushtotalk">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="foip_pushtotalk_proximity">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="foip_recalibrate">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="foip_viewownplayer">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="headtrack_enabled">
+    <rebind input="kb1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="player_choice">
+   <action name="pc_focus">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="pc_interaction_mode">
+    <rebind input="gp1_y"/>
+   </action>
+   <action name="pc_personal_thought">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="pc_pit_emotes">
+    <rebind input="kb1_lalt+1"/>
+   </action>
+   <action name="pc_pit_item_drop">
+    <rebind input="kb1_n"/>
+   </action>
+   <action name="pc_qs_consumables">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_a"/>
+   </action>
+   <action name="pc_qs_grenades">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="pc_qs_weapons_pit_primary">
+    <rebind input="kb1_ "/>
+   </action>
+   <action name="pc_qs_weapons_pit_sidearm">
+    <rebind input="kb1_ "/>
+    <rebind input="gp1_dpad_left"/>
+   </action>
+   <action name="pc_zoom_in">
+    <rebind input="gp1_ "/>
+   </action>
+   <action name="pc_zoom_out">
+    <rebind input="gp1_ "/>
+   </action>
+  </actionmap>
+  <actionmap name="view_director_mode">
+   <action name="view_move_target_Y_neg">
+    <rebind input="kb1_mwheel_down"/>
+   </action>
+   <action name="view_move_target_Y_pos">
+    <rebind input="kb1_mwheel_up"/>
+   </action>
+  </actionmap>
+ </ActionProfiles>
+</ActionMaps>

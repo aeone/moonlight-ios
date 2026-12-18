@@ -1,0 +1,105 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Star Citizen</title>
+<style>
+:root{--bg:#070b12;--panel:#111a26;--line:#1f3042;--tx:#e4eef7;--dim:#7d92a8;--acc:#2fe3c2;--accbg:#0c3a3a;--pad:#ffb454;--padbg:#3a2a0c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:13px -apple-system,system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+#app{display:flex;flex-direction:column;height:100%}
+#bar{display:flex;gap:6px;padding:6px 6px 4px;flex:none;align-items:center}
+#q{flex:1;min-width:0;padding:7px 10px;background:#05080d;border:1px solid var(--line);border-radius:8px;color:var(--tx);font-size:16px;-webkit-user-select:text;user-select:text}
+#un{padding:7px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--dim);font:inherit;font-weight:600}
+#un.on{color:var(--acc);border-color:var(--acc)}
+#tabs{display:flex;gap:4px;padding:0 6px;overflow-x:auto;flex:none;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+#tabs button{flex:none;padding:8px 11px;background:var(--panel);border:0;border-radius:8px 8px 0 0;color:var(--dim);font:inherit;font-weight:600}
+#tabs button.on{background:var(--accbg);color:var(--acc)}
+#body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px;border-top:2px solid var(--accbg)}
+.grid{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+h3{margin:12px 2px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:700}
+h3:first-child{margin-top:2px}
+.t{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 3px;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;overflow:hidden;color:var(--tx);font:inherit}
+.t b{font-weight:600;font-size:11.5px;line-height:1.15;max-height:2.35em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.t i{font-style:normal;font-size:10px;color:var(--acc);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t.pad i{color:var(--pad)}
+.t.pad{border-color:#4a3513}
+.t.down{background:var(--accbg);border-color:var(--acc)}
+.t.pad.down{background:var(--padbg);border-color:var(--pad)}
+.t.none{opacity:.35}
+.t.ch{box-shadow:0 0 0 1px #2fe3c244 inset}
+.empty{color:var(--dim);padding:18px 6px}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);background:var(--acc);color:#032a26;padding:5px 14px;border-radius:14px;font-size:12px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;white-space:nowrap}
+#toast.on{opacity:1}
+</style></head><body><div id="app">
+<div id="bar"><input id="q" type="search" placeholder="Search all actions" autocapitalize="off" autocorrect="off"><button id="un">Unbound</button></div>
+<div id="tabs"></div><div id="body"></div></div><div id="toast"></div>
+<script>
+let D = null, tab = localStorage.scTab || 'Flight', showUnbound = false, q = '';
+const $ = s => document.querySelector(s), e = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bridge;
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1400); };
+
+const NAMES = {lalt:'Alt', ralt:'RAlt', lctrl:'Ctrl', rctrl:'RCtrl', lshift:'Shift', rshift:'RShift', mouse1:'M1', mouse2:'M2', mouse3:'M3',
+  mwheel_up:'Wheel▲', mwheel_down:'Wheel▼', shoulderl:'LB', shoulderr:'RB', triggerl_btn:'LT', triggerr_btn:'RT', triggerl_r_btn:'LT+RT',
+  thumbl:'L3', thumbr:'R3', dpad_up:'D▲', dpad_down:'D▼', dpad_left:'D◀', dpad_right:'D▶', back:'Back', start:'Start',
+  escape:'Esc', enter:'Enter', space:'Space', backspace:'Bksp', comma:',', period:'.', slash:'/', lbracket:'[', rbracket:']', pgup:'PgUp', pgdn:'PgDn',
+  up:'↑', down:'↓', left:'←', right:'→', a:'A', b:'B', x:'X', y:'Y'};
+const nice = (k, dev) => k.split('+').map(p => dev === 'kb' && p.length === 1 ? p.toUpperCase() : (NAMES[p] || p.replace(/^np_/, 'Num ').toUpperCase())).join('+');
+
+// The input to send for an action: its keyboard bind if it has one, else its gamepad bind
+function pick(it) {
+  if (it.kb.length) return {dev: 'kb', ...it.kb[0]};
+  if (it.gp.length) return {dev: 'gp', ...it.gp[0]};
+  return null;
+}
+function tile(it) {
+  const p = pick(it);
+  if (!p) return `<button class="t none" disabled><b>${e(it.label)}</b><i>unbound</i></button>`;
+  const hint = nice(p.k, p.dev) + (p.taps > 1 ? ' ×' + p.taps : '');
+  return `<button class="t ${p.dev === 'gp' ? 'pad' : ''} ${it.changed ? 'ch' : ''}" data-id="${e(it.id)}"><b>${e(it.label)}</b><i>${p.dev === 'gp' ? '🎮 ' : ''}${e(hint)}</i></button>`;
+}
+function draw() {
+  const b = $('#body');
+  if (!D) return;
+  const ql = q.trim().toLowerCase();
+  let list = D.items.filter(i => ql ? (i.label.toLowerCase().includes(ql) || i.section.toLowerCase().includes(ql)) : i.tab === tab);
+  if (!showUnbound) list = list.filter(i => i.kb.length || i.gp.length);
+  if (!list.length) { b.innerHTML = '<div class="empty">Nothing here' + (showUnbound ? '.' : ' with a bind. Tap “Unbound” to see the rest.') + '</div>'; return; }
+  const secs = [], by = {};
+  for (const i of list) { const k = ql ? i.tab + ' · ' + i.section : i.section; if (!by[k]) { by[k] = []; secs.push(k); } by[k].push(i); }
+  b.innerHTML = secs.map(s => `<h3>${e(s)}</h3><div class="grid">${by[s].map(tile).join('')}</div>`).join('');
+}
+function drawTabs() {
+  $('#tabs').innerHTML = D.tabs.map(t => `<button data-t="${t.name}" class="${t.name === tab && !q ? 'on' : ''}">${t.name}</button>`).join('');
+}
+$('#tabs').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; tab = b.dataset.t; localStorage.scTab = tab; q = ''; $('#q').value = ''; drawTabs(); draw(); $('#body').scrollTop = 0; });
+$('#q').addEventListener('input', ev => { q = ev.target.value; drawTabs(); draw(); });
+$('#un').addEventListener('click', () => { showUnbound = !showUnbound; $('#un').classList.toggle('on', showUnbound); draw(); });
+
+// Press = down, release = up, so holds work. A bind with taps > 1 (double-tap) is sent as that many taps on press.
+const downs = new Map();
+function send(msg) {
+  if (!bridge) { toast('Open this in the Moonlight app'); return false; }
+  bridge.postMessage(msg); return true;
+}
+function press(el, id) {
+  const it = D.items.find(x => x.id === id), p = it && pick(it); if (!p) return;
+  el.classList.add('down');
+  if (send({t: 'down', dev: p.dev, k: p.k, taps: p.taps})) downs.set(el, p);
+}
+function release(el) {
+  el.classList.remove('down');
+  const p = downs.get(el); if (!p) return; downs.delete(el);
+  send({t: 'up', dev: p.dev, k: p.k, taps: p.taps});
+}
+const body = $('#body');
+body.addEventListener('pointerdown', ev => { const t = ev.target.closest('.t[data-id]'); if (!t) return; try { t.setPointerCapture(ev.pointerId); } catch (x) {} press(t, t.dataset.id); });
+const up = ev => { const t = ev.target.closest('.t[data-id]'); if (t) release(t); };
+body.addEventListener('pointerup', up); body.addEventListener('pointercancel', up);
+body.addEventListener('contextmenu', ev => ev.preventDefault());
+
+fetch('sc/actions', {cache: 'no-store'}).then(r => r.json()).then(d => {
+  if (d.error) { $('#body').innerHTML = `<div class="empty">${e(d.error)}</div>`; return; }
+  D = d; if (!D.tabs.some(t => t.name === tab)) tab = 'Flight'; drawTabs(); draw();
+}).catch(() => { $('#body').innerHTML = '<div class="empty">Can’t reach the helper.</div>'; });
+</script></body></html>
