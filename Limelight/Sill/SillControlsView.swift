@@ -138,6 +138,15 @@ enum SillMenus {
     private var macRows: [SettingRow] = []
     private var reloadPending = false
     private var lastWindowsKey = ""
+    /// The Windows page's row of apps: All, then each app with a window open. Tapping one shows only its windows.
+    private let filterBar = UIScrollView()
+    private let filterRow = UIView()
+    private var filter: String?            // a bundle ID; nil shows every window and the Desktop
+    private var lastFilterKey = ""
+    private var filterApps: [String] = []  // bundle IDs, in the order of the row (after All)
+    /// The windows shown, as the filter allows, and where they start in the grid (after the Desktop).
+    private var shownWindows: [WindowInfo] = []
+    private var first: Int { filter == nil ? 1 : 0 }
 
     /// Called when a choice is made or the panel is closed; nil hides the close button.
     @objc public var onClose: (() -> Void)? { didSet { close.isHidden = onClose == nil } }
@@ -177,6 +186,10 @@ enum SillMenus {
             addSubview(cv)
         }
         windows.register(WindowCell.self, forCellWithReuseIdentifier: "window")
+        filterBar.showsHorizontalScrollIndicator = false
+        filterBar.alwaysBounceHorizontal = true
+        filterBar.addSubview(filterRow)
+        addSubview(filterBar)
         apps.register(AppCell.self, forCellWithReuseIdentifier: "app")
 
         macRows = [
@@ -227,7 +240,16 @@ enum SillMenus {
         close.frame = CGRect(x: w - 44, y: 4, width: 40, height: 40)
         let top: CGFloat = 46
         let body = CGRect(x: 0, y: top, width: w, height: h - top)
-        windows.frame = body
+        filterBar.frame = CGRect(x: 0, y: top, width: w, height: 40)
+        var x: CGFloat = 0
+        for chip in filterRow.subviews {
+            let cw = ceil(chip.sizeThatFits(CGSize(width: 300, height: 32)).width)
+            chip.frame = CGRect(x: x, y: 0, width: cw, height: 32)
+            x += cw + 6
+        }
+        filterRow.frame = CGRect(x: 10, y: 2, width: max(0, x - 6), height: 32)
+        filterBar.contentSize = CGSize(width: max(0, x - 6) + 20, height: 40)
+        windows.frame = filterBar.isHidden ? body : CGRect(x: 0, y: top + 40, width: w, height: h - top - 40)
         apps.frame = body
         macPage.frame = body
         // Window pictures: as many columns of about 180 pt as fit
@@ -270,7 +292,9 @@ enum SillMenus {
 
     /// Reloads the windows only when the list changed; new pictures go straight into the cells shown.
     private func reloadWindows() {
-        let key = "\(catalog.active)|\(catalog.display)/\(catalog.displays)|" + catalog.windows.map { "\($0.id):\($0.title)" }.joined(separator: ",")
+        reloadFilter()
+        shownWindows = filter.map { f in catalog.windows.filter { $0.bundleID == f } } ?? catalog.windows
+        let key = "\(filter ?? "")|\(catalog.active)|\(catalog.display)/\(catalog.displays)|" + shownWindows.map { "\($0.id):\($0.title)" }.joined(separator: ",")
         if key != lastWindowsKey {
             lastWindowsKey = key
             windows.reloadData()
@@ -281,9 +305,63 @@ enum SillMenus {
         }
     }
 
+    /// The row of apps with windows open, rebuilt when that set or the choice changes.
+    private func reloadFilter() {
+        var seen = Set<String>()
+        var list: [(String, String)] = []
+        for win in catalog.windows where !seen.contains(win.bundleID) {
+            seen.insert(win.bundleID)
+            list.append((win.bundleID, win.appName))
+        }
+        if let f = filter, !seen.contains(f) { filter = nil }   // its last window closed
+        let key = "\(filter ?? "")|" + list.map { $0.0 }.joined(separator: ",") + "|\(list.filter { catalog.icons[$0.0] != nil }.count)"
+        if key == lastFilterKey { return }
+        lastFilterKey = key
+        filterApps = list.map { $0.0 }
+        filterRow.subviews.forEach { $0.removeFromSuperview() }
+        let all = chip(title: "All", image: UIImage(systemName: "square.grid.2x2"), on: filter == nil)
+        all.tag = -1
+        filterRow.addSubview(all)
+        for (i, (bundle, name)) in list.enumerated() {
+            let icon = catalog.icons[bundle].map { Self.small($0) }
+            let c = chip(title: name, image: icon, on: filter == bundle)
+            c.tag = i
+            filterRow.addSubview(c)
+        }
+        setNeedsLayout()
+    }
+
+    private func chip(title: String, image: UIImage?, on: Bool) -> UIButton {
+        var cfg = on ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
+        cfg.title = title
+        cfg.image = image
+        cfg.imagePadding = 6
+        cfg.cornerStyle = .capsule
+        cfg.buttonSize = .small
+        if on { cfg.baseBackgroundColor = .systemBlue }
+        cfg.baseForegroundColor = .white
+        let b = UIButton(configuration: cfg)
+        b.addTarget(self, action: #selector(chipTapped(_:)), for: .touchUpInside)
+        return b
+    }
+
+    private static func small(_ image: UIImage) -> UIImage {
+        let size = CGSize(width: 18, height: 18)
+        return UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            .withRenderingMode(.alwaysOriginal)
+    }
+
+    @objc private func chipTapped(_ b: UIButton) {
+        let next = b.tag < 0 || b.tag >= filterApps.count ? nil : filterApps[b.tag]
+        filter = (next == filter && next != nil) ? nil : next   // tapping the chosen app again shows all
+        reloadWindows()
+        windows.setContentOffset(.zero, animated: false)
+    }
+
     @objc private func showPage() {
         let page = pages.selectedSegmentIndex
         windows.isHidden = page != 0
+        filterBar.isHidden = page != 0 || catalog.windows.isEmpty
         apps.isHidden = page != 1
         macPage.isHidden = page != 2
         switch page {
@@ -302,13 +380,13 @@ enum SillMenus {
     // MARK: Windows and apps
 
     public func collectionView(_ cv: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        cv === windows ? 1 + catalog.windows.count : catalog.apps.count
+        cv === windows ? first + shownWindows.count : catalog.apps.count
     }
 
     public func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         if cv === windows {
             let cell = cv.dequeueReusableCell(withReuseIdentifier: "window", for: ip) as! WindowCell
-            if ip.item == 0 {
+            if ip.item < first {
                 cell.windowID = nil
                 cell.picture.image = UIImage(systemName: "desktopcomputer")
                 cell.picture.contentMode = .center
@@ -323,7 +401,7 @@ enum SillMenus {
                 if case .desktop = catalog.active { cell.selectedLook = true } else { cell.selectedLook = false }
                 return cell
             }
-            let win = catalog.windows[ip.item - 1]
+            let win = shownWindows[ip.item - first]
             cell.windowID = win.id
             cell.picture.contentMode = .scaleAspectFit
             cell.picture.image = catalog.thumbnails[win.id] ?? catalog.icons[win.bundleID]
@@ -341,7 +419,7 @@ enum SillMenus {
     public func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
         cv.deselectItem(at: ip, animated: true)
         if cv === windows {
-            if ip.item == 0 { catalog.selectDesktop() } else { catalog.select(window: catalog.windows[ip.item - 1].id) }
+            if ip.item < first { catalog.selectDesktop() } else { catalog.select(window: shownWindows[ip.item - first].id) }
         } else {
             catalog.launch(catalog.apps[ip.item].bundleID)
         }
@@ -349,8 +427,8 @@ enum SillMenus {
     }
 
     public func collectionView(_ cv: UICollectionView, contextMenuConfigurationForItemsAt ips: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
-        guard cv === windows, let ip = ips.first, ip.item > 0, ip.item - 1 < catalog.windows.count else { return nil }
-        let win = catalog.windows[ip.item - 1]
+        guard cv === windows, let ip = ips.first, ip.item >= first, ip.item - first < shownWindows.count else { return nil }
+        let win = shownWindows[ip.item - first]
         let c = catalog
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIMenu(title: "\(win.appName): \(win.title)", children: [
