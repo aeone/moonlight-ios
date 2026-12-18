@@ -79,6 +79,7 @@
         _field.text = saved;
         _diag.text = [NSString stringWithFormat:@"opening saved %@", saved];
         [self load:saved];
+        [self showSetup:NO];   // the explanation and address box stay hidden unless the page fails to open
     } else {
         if (saved.length) [[NSUserDefaults standardUserDefaults] removeObjectForKey:_key];
         // By default, the page on the machine being streamed from. The gear changes the address.
