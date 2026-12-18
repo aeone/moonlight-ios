@@ -7,6 +7,7 @@
 //
 
 #import "StreamFrameViewController.h"
+#import "SceneDelegate.h"
 #import "MainFrameViewController.h"
 #import "VideoDecoderRenderer.h"
 #import "StreamManager.h"
@@ -71,6 +72,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIActivityIndicatorView *_spinner;
     StreamView *_streamView;
     UIScrollView *_scrollView;
+    BOOL _extAttached;          // the stream is on an external screen
+    UILabel *_extNote;          // stands in for the stream on the phone meanwhile
     BOOL _userIsInteracting;
     CGSize _keyboardSize;
 #if !TARGET_OS_TV
@@ -105,8 +108,48 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #if !TARGET_OS_TV
     [[self revealViewController] setPrimaryViewController:self];
     [self applyLaptopOrientation];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:ExternalDisplayChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncExternalDisplay) name:ExternalDisplayChangedNotification object:nil];
+    [self syncExternalDisplay];
 #endif
 }
+
+#if !TARGET_OS_TV
+// Put the stream on the external screen while there is one; take it back when it goes.
+- (void)syncExternalDisplay {
+    UIView *host = ExternalDisplayHostView();
+    UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
+    if (sv == nil) return;
+    if (host != nil && !_extAttached) {
+        _extAttached = YES;
+        [host addSubview:sv];
+        if (_extNote == nil) {
+            _extNote = [[UILabel alloc] init];
+            _extNote.text = @"Game is on the external display";
+            _extNote.textColor = [UIColor colorWithWhite:0.5 alpha:1];
+            _extNote.textAlignment = NSTextAlignmentCenter;
+            _extNote.font = [UIFont systemFontOfSize:16];
+            _extNote.backgroundColor = [UIColor colorWithWhite:0.05 alpha:1];
+        }
+        [self.view insertSubview:_extNote atIndex:0];
+    } else if (host == nil && _extAttached) {
+        _extAttached = NO;
+        [self.view insertSubview:sv atIndex:0];
+        [_extNote removeFromSuperview];
+        gLastStream = CGRectZero;      // force the phone layout to place it again
+    }
+    [self.view setNeedsLayout];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (self.isMovingFromParentViewController || self.navigationController == nil) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:ExternalDisplayChangedNotification object:nil];
+        UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
+        if (_extAttached) { [sv removeFromSuperview]; _extAttached = NO; }
+    }
+}
+#endif
 
 #if TARGET_OS_TV
 - (void)controllerPauseButtonPressed:(id)sender { }
@@ -321,7 +364,18 @@ static int gLastRot;
     }
 #endif
     BOOL rot = gRot && _laptopMode;
-    if (_scrollView != nil) {
+    if (_extAttached) {
+        UIView *host = ExternalDisplayHostView();
+        UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
+        if (host != nil) {
+            CGRect hb = host.bounds;
+            sv.transform = CGAffineTransformIdentity;
+            sv.frame = hb;
+            if (_scrollView != nil) { _streamView.frame = CGRectMake(0, 0, hb.size.width, hb.size.height); _scrollView.contentSize = hb.size; }
+            [self place:_extNote rect:bounds];
+        }
+    }
+    else if (_scrollView != nil) {
         if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != (rot ? 1 : (gHalf && _laptopMode ? 2 : 0))) {
             gLastStream = bounds; gLastRot = (rot ? 1 : (gHalf && _laptopMode ? 2 : 0));
             [_scrollView setZoomScale:1.0f animated:NO];
@@ -543,7 +597,7 @@ static int gLastRot;
 // is portrait, or the manual button is on.
 - (void)updateBottomHalf {
     BOOL portrait = self.view.bounds.size.height > self.view.bounds.size.width;
-    [self setLaptopMode:_halfFolded || portrait || _manualLaptop];
+    [self setLaptopMode:_halfFolded || portrait || _manualLaptop || _extAttached];
 }
 
 - (void)setHalfFolded:(BOOL)folded {

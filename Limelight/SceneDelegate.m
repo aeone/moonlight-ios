@@ -48,3 +48,30 @@
 }
 
 @end
+
+
+// ---------------------------------------------------------------------------------------------
+NSString *const ExternalDisplayChangedNotification = @"ExternalDisplayChanged";
+static UIWindow *gExternalWindow;
+
+UIView *ExternalDisplayHostView(void) {
+    return gExternalWindow.rootViewController.view;
+}
+
+@implementation ExternalSceneDelegate
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
+    if (![scene isKindOfClass:[UIWindowScene class]]) return;
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.view.backgroundColor = UIColor.blackColor;
+    w.rootViewController = vc;
+    w.hidden = NO;           // visible, but not key: the phone's window keeps the keyboard and touches
+    gExternalWindow = w;
+    [[NSNotificationCenter defaultCenter] postNotificationName:ExternalDisplayChangedNotification object:nil];
+}
+
+- (void)sceneDidDisconnect:(UIScene *)scene {
+    gExternalWindow = nil;
+    [[NSNotificationCenter defaultCenter] postNotificationName:ExternalDisplayChangedNotification object:nil];
+}
+@end
