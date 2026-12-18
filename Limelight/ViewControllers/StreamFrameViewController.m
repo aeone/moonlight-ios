@@ -72,6 +72,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIActivityIndicatorView *_spinner;
     StreamView *_streamView;
     UIScrollView *_scrollView;
+    id _extRegistration;        // UISceneAccessoryRegistration (iOS 27+)
     BOOL _extAttached;          // the stream is on an external screen
     UILabel *_extNote;          // stands in for the stream on the phone meanwhile
     BOOL _userIsInteracting;
@@ -110,12 +111,27 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self applyLaptopOrientation];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:ExternalDisplayChangedNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncExternalDisplay) name:ExternalDisplayChangedNotification object:nil];
+    [self registerExternalDisplay];
     [self syncExternalDisplay];
 #endif
 }
 
 #if !TARGET_OS_TV
 // Put the stream on the external screen while there is one; take it back when it goes.
+- (void)registerExternalDisplay {
+#if defined(__IPHONE_27_0)
+    // From iOS 27 the system no longer hands an app an external-display scene by itself (it mirrors
+    // instead): the view controller has to ask for one while it is on screen.
+    if (@available(iOS 27.0, *)) {
+        if (_extRegistration != nil) return;
+        UISceneConfiguration *cfg = [UISceneConfiguration new];
+        cfg.delegateClass = [ExternalSceneDelegate class];
+        UISceneAccessory *acc = [UISceneAccessory externalNonInteractiveSceneAccessoryWithConfiguration:cfg];
+        _extRegistration = [self registerSceneAccessory:acc];
+    }
+#endif
+}
+
 - (void)syncExternalDisplay {
     UIView *host = ExternalDisplayHostView();
     UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
@@ -147,6 +163,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         [[NSNotificationCenter defaultCenter] removeObserver:self name:ExternalDisplayChangedNotification object:nil];
         UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
         if (_extAttached) { [sv removeFromSuperview]; _extAttached = NO; }
+#if defined(__IPHONE_27_0)
+        if (@available(iOS 27.0, *)) {
+            if (_extRegistration != nil) { [self unregisterSceneAccessory:_extRegistration]; _extRegistration = nil; }
+        }
+#endif
     }
 }
 #endif
