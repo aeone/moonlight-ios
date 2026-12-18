@@ -53,6 +53,181 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #endif
 
 #if !TARGET_OS_TV
+static int gHalf;            // 1: layout drawn upside down (forced portrait lands the wrong way up)
+static BOOL gRot;            // laptop layout drawn rotated a quarter turn (fold runs up and down in the interface)
+static CGRect gLastStream;
+static int gLastRot;
+
+// What the pane needs from the stream controller
+@class StreamFrameViewController;
+@interface StreamFrameViewController (PaneAccess)
+- (ControllerSupport *)paneControllerSupport;
+- (StreamView *)paneStreamView;
+- (NSString *)paneHost;
+- (void)place:(UIView *)v rect:(CGRect)r;
+- (void)paneModeChosen:(id)pane;
+@end
+
+// One companion pane: a mode switcher bar and the view for the chosen mode. The phone has one below
+// the stream, and a second above it when the stream is on an external screen.
+// 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW page (8744), 5 zoom + minimap,
+// 6 WoW page between the two halves of a gamepad, 7 settings
+@interface CompanionPane : NSObject
+@property (nonatomic) NSInteger mode;
+@property (nonatomic, readonly) UISegmentedControl *control;
+- (instancetype)initWithController:(StreamFrameViewController *)vc mode:(NSInteger)mode;
+- (void)install;
+- (void)remove;
+- (void)chooseMode:(NSInteger)mode;
+- (void)layoutInRect:(CGRect)pane full:(CGRect)full bottom:(BOOL)bottom;
++ (BOOL)mode:(NSInteger)a conflictsWith:(NSInteger)b;
+@end
+
+@implementation CompanionPane {
+    __weak StreamFrameViewController *_vc;
+    LaptopKeyboardView *_kb;
+    TrackpadView *_trackpad;
+    GamepadView *_gamepad;
+    InstrumentsSettingsView *_prefs;
+    DeckView *_deck;
+    InstrumentsView *_instruments;
+    ZoomView *_zoom;
+    UISegmentedControl *_control;
+}
+
+- (instancetype)initWithController:(StreamFrameViewController *)vc mode:(NSInteger)mode {
+    self = [super init];
+    _vc = vc; _mode = mode;
+    return self;
+}
+
+- (UISegmentedControl *)control { return _control; }
+
+// The keyboard, the gamepad and the zoom minimap each can be in only one pane at a time
++ (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : 0; }
++ (BOOL)mode:(NSInteger)a conflictsWith:(NSInteger)b {
+    NSInteger g = [self groupOf:a];
+    return g != 0 && g == [self groupOf:b];
+}
+
+- (void)install {
+    StreamFrameViewController *vc = _vc;
+    UIView *host = vc.view;
+    ControllerSupport *cs = [vc paneControllerSupport];
+    if (_control == nil) {
+        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom", @"wowpad", @"cog"];
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
+        _control = [[UISegmentedControl alloc] initWithItems:items];
+        _control.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        _control.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
+        _control.selectedSegmentTintColor = [UIColor colorWithWhite:0.45 alpha:1];
+        [_control addTarget:self action:@selector(controlChanged:) forControlEvents:UIControlEventValueChanged];
+        [host addSubview:_control];
+    }
+    if (_mode == 1 && [cs getOscController] != nil) {
+        _gamepad = [[GamepadView alloc] initWithControllerSupport:cs controller:[cs getOscController]];
+        [host addSubview:_gamepad];
+    } else if (_mode == 6 && [cs getOscController] != nil) {
+        _instruments = [[InstrumentsView alloc] initWithHost:[vc paneHost] port:8744 key:@"WowCompanionURL"];
+        _instruments.fallbackURL = @"http://100.117.150.48:8744/";
+        [host addSubview:_instruments];
+        _gamepad = [[GamepadView alloc] initWithControllerSupport:cs controller:[cs getOscController]];
+        _gamepad.sideWidth = 1;
+        [host addSubview:_gamepad];
+    } else if (_mode == 7) {
+        _prefs = [[InstrumentsSettingsView alloc] initWithHost:[[vc paneHost] componentsSeparatedByString:@":"].firstObject];
+        [host addSubview:_prefs];
+    } else if (_mode == 5) {
+        _zoom = [[ZoomView alloc] initWithStreamView:[vc paneStreamView]];
+        [host addSubview:_zoom];
+    } else if (_mode == 3 || _mode == 4) {
+        _instruments = _mode == 3
+            ? [[InstrumentsView alloc] initWithHost:[vc paneHost]]
+            : [[InstrumentsView alloc] initWithHost:[vc paneHost] port:8744 key:@"WowCompanionURL"];
+        if (_mode == 4) _instruments.fallbackURL = @"http://100.117.150.48:8744/";
+        [host addSubview:_instruments];
+    } else if (_mode == 2) {
+        _deck = [[DeckView alloc] initWithFrame:CGRectZero];
+        [host addSubview:_deck];
+    } else {
+        _mode = 0;
+        _kb = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
+        _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
+        [host addSubview:_kb];
+        [host addSubview:_trackpad];
+    }
+    _control.selectedSegmentIndex = _mode;
+}
+
+- (void)removeViews {
+    [_kb releaseAllKeys];
+    [_kb removeFromSuperview];
+    [_trackpad removeFromSuperview];
+    [_gamepad releaseAll];
+    [_gamepad removeFromSuperview];
+    [_deck removeFromSuperview];
+    [_instruments removeFromSuperview];
+    [_zoom stop];
+    [_zoom removeFromSuperview];
+    [_prefs removeFromSuperview];
+    _kb = nil; _trackpad = nil; _gamepad = nil; _deck = nil; _instruments = nil; _zoom = nil; _prefs = nil;
+}
+
+- (void)remove {
+    [self removeViews];
+    [_control removeFromSuperview];
+    _control = nil;
+}
+
+- (void)chooseMode:(NSInteger)mode {
+    if (mode == _mode && (_kb || _gamepad || _deck || _instruments || _zoom || _prefs)) return;
+    [self removeViews];
+    _mode = mode;
+    [self install];
+    [_vc.view setNeedsLayout];
+}
+
+- (void)controlChanged:(UISegmentedControl *)c {
+    [self chooseMode:c.selectedSegmentIndex];
+    [_vc paneModeChosen:self];
+}
+
+- (void)layoutInRect:(CGRect)pane full:(CGRect)full bottom:(BOOL)bottom {
+    StreamFrameViewController *vc = _vc;
+    CGFloat px = pane.origin.x, top = pane.origin.y, w = pane.size.width;
+    CGFloat bottomH = pane.size.height - (bottom && !gRot && !gHalf && CGRectGetMaxY(pane) >= full.size.height - 1 ? MIN(vc.view.safeAreaInsets.bottom, 8) : 0);
+    // Slim bar at the top of the pane holds the mode switcher
+    CGFloat barH = 38;
+    [vc place:_control rect:CGRectMake(px + 8, top + 3, w - 16, 32)];
+    [vc.view bringSubviewToFront:_control];
+    top += barH;
+    bottomH -= barH;
+    if (_mode == 6 && _gamepad != nil && _instruments != nil) {
+        CGFloat side = floor(w * 0.26);
+        [vc place:_instruments rect:CGRectMake(px + side, top, w - 2 * side, bottomH)];
+        _gamepad.sideWidth = side;
+        [vc place:_gamepad rect:CGRectMake(px, top, w, bottomH)];   // above the page; only its buttons take touches
+        return;
+    }
+    UIView *alt = _prefs ?: _gamepad ?: _deck ?: _zoom ?: _instruments;
+    if (alt != nil) {
+        [vc place:alt rect:CGRectMake(px, top, w, bottomH)];
+        return;
+    }
+    // Keyboard on the left, trackpad on the right when there is room; else trackpad under
+    CGFloat trackW = w >= 700 ? floor(w * 0.28) : w;
+    BOOL side = w >= 700;
+    CGFloat kbW = side ? w - trackW : w;
+    CGFloat kbH = side ? bottomH : floor(bottomH * 0.6);
+    [vc place:_kb rect:CGRectMake(px, top, kbW, kbH)];
+    [vc place:_trackpad rect:side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
+                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 4)];
+}
+@end
+#endif
+
+#if !TARGET_OS_TV
 @interface StreamFrameViewController () <AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate>
 @end
 #endif
@@ -74,20 +249,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIScrollView *_scrollView;
     id _extRegistration;        // UISceneAccessoryRegistration (iOS 27+)
     BOOL _extAttached;          // the stream is on an external screen
-    UILabel *_extNote;          // stands in for the stream on the phone meanwhile
     BOOL _userIsInteracting;
     CGSize _keyboardSize;
 #if !TARGET_OS_TV
     BOOL _laptopMode;
-    LaptopKeyboardView *_laptopKeyboard;
-    TrackpadView *_trackpad;
-    GamepadView *_gamepad;
-    InstrumentsSettingsView *_prefsPane;
-    DeckView *_deck;
-    InstrumentsView *_instruments;
-    ZoomView *_zoomView;
-    NSInteger _bottomMode;   // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 instruments, 4 WoW companion page (port 8744), 5 zoom + minimap, 6 WoW page between the two halves of a gamepad
-    UISegmentedControl *_modeControl;
+    CompanionPane *_bottomPane;   // below the stream (or the fold)
+    CompanionPane *_topPane;      // where the stream was, while it is on an external screen
     BOOL _halfFolded;     // hinge partly open
     BOOL _manualLaptop;   // the toggle button, for phones without a hinge
     AVPictureInPictureController *_pip;
@@ -139,19 +306,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (host != nil && !_extAttached) {
         _extAttached = YES;
         [host addSubview:sv];
-        if (_extNote == nil) {
-            _extNote = [[UILabel alloc] init];
-            _extNote.text = @"Game is on the external display";
-            _extNote.textColor = [UIColor colorWithWhite:0.5 alpha:1];
-            _extNote.textAlignment = NSTextAlignmentCenter;
-            _extNote.font = [UIFont systemFontOfSize:16];
-            _extNote.backgroundColor = [UIColor colorWithWhite:0.05 alpha:1];
-        }
-        [self.view insertSubview:_extNote atIndex:0];
     } else if (host == nil && _extAttached) {
         _extAttached = NO;
         [self.view insertSubview:sv atIndex:0];
-        [_extNote removeFromSuperview];
+        [_topPane remove];
+        _topPane = nil;
         gLastStream = CGRectZero;      // force the phone layout to place it again
     }
     [self.view setNeedsLayout];
@@ -339,10 +498,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self.view addSubview:_tipLabel];
 }
 
-static int gHalf;            // 1: layout drawn upside down (forced portrait lands the wrong way up)
-static BOOL gRot;            // laptop layout drawn rotated a quarter turn (fold runs up and down in the interface)
-static CGRect gLastStream;
-static int gLastRot;
 
 // Put a view at a rect of the laptop layout. Normally that is the rect itself; when the interface
 // is landscape but the fold runs up and down (the phone is held laptop-style while iOS keeps the
@@ -393,7 +548,6 @@ static int gLastRot;
             sv.transform = CGAffineTransformIdentity;
             sv.frame = hb;
             if (_scrollView != nil) { _streamView.frame = CGRectMake(0, 0, hb.size.width, hb.size.height); _scrollView.contentSize = hb.size; }
-            [self place:_extNote rect:bounds];
         }
     }
     else if (_scrollView != nil) {
@@ -445,41 +599,20 @@ static int gLastRot;
     _laptopButton.frame = CGRectMake(full.size.width - 44 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_laptopButton];
 
-    if (!_laptopMode) {
+    if (!_laptopMode || _bottomPane == nil) {
         return;
     }
     CGRect streamRect, pane;
     [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
-    CGFloat px = pane.origin.x;
-    CGFloat top = pane.origin.y;
-    CGFloat bottomH = pane.size.height - (!gRot && !gHalf && CGRectGetMaxY(pane) >= full.size.height - 1 ? MIN(self.view.safeAreaInsets.bottom, 8) : 0);
-    CGFloat w = pane.size.width;
-    [self updateModeButtonInBounds:full];
-    // Slim bar at the top of the companion pane holds the mode switcher
-    CGFloat barH = 38;
-    [self place:_modeControl rect:CGRectMake(px + 8, top + 3, w - 16, 32)];
-    top += barH;
-    bottomH -= barH;
-    if (_bottomMode == 6 && _gamepad != nil && _instruments != nil) {
-        CGFloat side = floor(w * 0.26);
-        [self place:_instruments rect:CGRectMake(px + side, top, w - 2 * side, bottomH)];
-        _gamepad.sideWidth = side;
-        [self place:_gamepad rect:CGRectMake(px, top, w, bottomH)];   // above the page; only its buttons take touches
-        return;
+    [_bottomPane layoutInRect:pane full:full bottom:YES];
+    if (_extAttached) {
+        // the stream's own place above the fold holds a second pane while the stream is elsewhere
+        if (_topPane == nil) {
+            _topPane = [[CompanionPane alloc] initWithController:self mode:([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 3 : 4)];
+            [_topPane install];
+        }
+        [_topPane layoutInRect:streamRect full:full bottom:NO];
     }
-    if (_gamepad != nil || _deck != nil || _instruments != nil || _zoomView != nil || _prefsPane != nil) {
-        UIView *alt = _prefsPane != nil ? (UIView *)_prefsPane : _gamepad != nil ? (UIView *)_gamepad : _deck != nil ? (UIView *)_deck : _zoomView != nil ? (UIView *)_zoomView : (UIView *)_instruments;
-        [self place:alt rect:CGRectMake(px, top, w, bottomH)];
-        return;
-    }
-    // Keyboard on the left, trackpad on the right when there is room; else trackpad under
-    CGFloat trackW = w >= 700 ? floor(w * 0.28) : w;
-    BOOL side = w >= 700;
-    CGFloat kbW = side ? w - trackW : w;
-    CGFloat kbH = side ? bottomH : floor(bottomH * 0.6);
-    [self place:_laptopKeyboard rect:CGRectMake(px, top, kbW, kbH)];
-    [self place:_trackpad rect:side ? CGRectMake(px + kbW + 4, top + 3, trackW - 7, bottomH - 6)
-                           : CGRectMake(px + 4, top + kbH + 3, w - 8, bottomH - kbH - 4)];
 }
 
 // Where the stream and the companion go. The fold's own frame (a division region, iOS 27.1) says
@@ -519,95 +652,18 @@ static int gLastRot;
 #endif
 }
 
-// The row of buttons at the top of the bottom half: one per thing it can show.
-- (void)updateModeButtonInBounds:(CGRect)full {
-    if (_modeControl == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"buttons", @"gauge", @"shield", @"zoom", @"wowpad", @"cog"];
-        NSMutableArray *items = [NSMutableArray array];
-        for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
-        _modeControl = [[UISegmentedControl alloc] initWithItems:items];
-        _modeControl.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        _modeControl.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
-        _modeControl.selectedSegmentTintColor = [UIColor colorWithWhite:0.45 alpha:1];
-        [_modeControl addTarget:self action:@selector(modeControlChanged:) forControlEvents:UIControlEventValueChanged];
-        [self.view addSubview:_modeControl];
+// A pane chose a mode: if the other pane has something that can only be in one place, move it on.
+- (void)paneModeChosen:(CompanionPane *)pane {
+    CompanionPane *other = pane == _bottomPane ? _topPane : _bottomPane;
+    if (other != nil && [CompanionPane mode:pane.mode conflictsWith:other.mode]) {
+        [other chooseMode:pane.mode == 4 ? 3 : 4];
     }
-    _modeControl.hidden = !_laptopMode;
-    [self.view bringSubviewToFront:_modeControl];
-    [self refreshModeMenu];
-}
-
-- (void)modeControlChanged:(UISegmentedControl *)c {
-    [self setBottomMode:c.selectedSegmentIndex];
-}
-
-- (void)refreshModeMenu {
-    _modeControl.selectedSegmentIndex = _bottomMode;
-}
-
-- (void)installBottomViews {
-    if (_bottomMode == 1 && [_controllerSupport getOscController] != nil) {
-        _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
-        [self.view addSubview:_gamepad];
-    } else if (_bottomMode == 6 && [_controllerSupport getOscController] != nil) {
-        _instruments = [[InstrumentsView alloc] initWithHost:self.streamConfig.host port:8744 key:@"WowCompanionURL"];
-        _instruments.fallbackURL = @"http://100.117.150.48:8744/";
-        [self.view addSubview:_instruments];
-        _gamepad = [[GamepadView alloc] initWithControllerSupport:_controllerSupport controller:[_controllerSupport getOscController]];
-        _gamepad.sideWidth = 1;
-        [self.view addSubview:_gamepad];
-    } else if (_bottomMode == 7) {
-        _prefsPane = [[InstrumentsSettingsView alloc] initWithHost:[self.streamConfig.host componentsSeparatedByString:@":"].firstObject];
-        [self.view addSubview:_prefsPane];
-    } else if (_bottomMode == 5) {
-        _zoomView = [[ZoomView alloc] initWithStreamView:_streamView];
-        [self.view addSubview:_zoomView];
-    } else if (_bottomMode == 3 || _bottomMode == 4) {
-        _instruments = _bottomMode == 3
-            ? [[InstrumentsView alloc] initWithHost:self.streamConfig.host]
-            : [[InstrumentsView alloc] initWithHost:self.streamConfig.host port:8744 key:@"WowCompanionURL"];
-        if (_bottomMode == 4) _instruments.fallbackURL = @"http://100.117.150.48:8744/";
-        [self.view addSubview:_instruments];
-    } else if (_bottomMode == 2) {
-        _deck = [[DeckView alloc] initWithFrame:CGRectZero];
-        [self.view addSubview:_deck];
-    } else {
-        _bottomMode = 0;
-        _laptopKeyboard = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
-        _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
-        [self.view addSubview:_laptopKeyboard];
-        [self.view addSubview:_trackpad];
-    }
-}
-
-- (void)removeBottomViews {
-    [_laptopKeyboard releaseAllKeys];
-    [_laptopKeyboard removeFromSuperview];
-    [_trackpad removeFromSuperview];
-    [_gamepad releaseAll];
-    [_gamepad removeFromSuperview];
-    _laptopKeyboard = nil;
-    _trackpad = nil;
-    _gamepad = nil;
-    [_deck removeFromSuperview];
-    _deck = nil;
-    [_instruments removeFromSuperview];
-    _instruments = nil;
-    [_zoomView stop];
-    [_zoomView removeFromSuperview];
-    _zoomView = nil;
-    [_prefsPane removeFromSuperview];
-    _prefsPane = nil;
-}
-
-- (void)setBottomMode:(NSInteger)mode {
-    if (mode == _bottomMode || !_laptopMode) return;
-    [self removeBottomViews];
-    _bottomMode = mode;
-    [self installBottomViews];
     [self.view setNeedsLayout];
-    [self refreshModeMenu];
 }
+
+- (ControllerSupport *)paneControllerSupport { return _controllerSupport; }
+- (StreamView *)paneStreamView { return _streamView; }
+- (NSString *)paneHost { return self.streamConfig.host; }
 
 - (void)toggleLaptopMode {
     _manualLaptop = !_manualLaptop;
@@ -634,10 +690,12 @@ static int gLastRot;
     }
     _laptopMode = on;
     if (_laptopMode) {
-        [self installBottomViews];
+        _bottomPane = [[CompanionPane alloc] initWithController:self mode:0];
+        [_bottomPane install];
     }
     else {
-        [self removeBottomViews];
+        [_bottomPane remove]; _bottomPane = nil;
+        [_topPane remove]; _topPane = nil;
     }
     [_streamView setOnScreenControlsSuppressed:_laptopMode];
     [self.view setNeedsLayout];
