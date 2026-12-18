@@ -2,10 +2,13 @@
 
 #import "InstrumentsView.h"
 #import "SVGIcon.h"
+#import "ControllerSupport.h"
+#import "Controller.h"
+#import "Limelight.h"
 @import WebKit;
 
 
-@interface InstrumentsView () <UITextFieldDelegate, WKNavigationDelegate>
+@interface InstrumentsView () <UITextFieldDelegate, WKNavigationDelegate, WKScriptMessageHandler>
 @end
 
 @implementation InstrumentsView {
@@ -17,6 +20,10 @@
     UILabel *_status;
     UILabel *_diag;
     BOOL _triedFallback;
+}
+
+- (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (_onBridge && [message.body isKindOfClass:[NSDictionary class]]) _onBridge(message.body);
 }
 
 - (instancetype)initWithHost:(NSString *)host {
@@ -41,6 +48,7 @@
                    @"var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
                    @"m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';";
     [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
+    [cfg.userContentController addScriptMessageHandler:self name:@"bridge"];
     _web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:cfg];
     _web.scrollView.pinchGestureRecognizer.enabled = NO;
     _web.navigationDelegate = self;
@@ -311,5 +319,127 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
         if ([v isKindOfClass:UILabel.class] && ((UILabel *)v).font.pointSize >= 15) y += 2;
     }
     _scroll.contentSize = CGSizeMake(self.bounds.size.width, y + pad);
+}
+@end
+
+
+@implementation SCInputSender {
+    ControllerSupport *_support;
+    Controller *_ctl;
+    NSMutableDictionary<NSString *, NSArray *> *_held;   // "dev:k" -> the parts being held
+}
+
+- (instancetype)initWithSupport:(ControllerSupport *)support controller:(Controller *)ctl {
+    self = [super init];
+    _support = support; _ctl = ctl; _held = [NSMutableDictionary dictionary];
+    return self;
+}
+
+static NSDictionary<NSString *, NSNumber *> *KeyCodes(void) {
+    static NSDictionary *d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary *m = [NSMutableDictionary dictionary];
+        for (char c = 'a'; c <= 'z'; c++) m[[NSString stringWithFormat:@"%c", c]] = @(0x41 + (c - 'a'));
+        for (char c = '0'; c <= '9'; c++) m[[NSString stringWithFormat:@"%c", c]] = @(0x30 + (c - '0'));
+        for (int i = 1; i <= 12; i++) m[[NSString stringWithFormat:@"f%d", i]] = @(0x6F + i);
+        for (int i = 0; i <= 9; i++) m[[NSString stringWithFormat:@"np_%d", i]] = @(0x60 + i);
+        [m addEntriesFromDictionary:@{
+            @"np_add": @0x6B, @"np_subtract": @0x6D, @"np_multiply": @0x6A, @"np_divide": @0x6F, @"np_period": @0x6E,
+            @"space": @0x20, @"tab": @0x09, @"enter": @0x0D, @"escape": @0x1B, @"backspace": @0x08,
+            @"up": @0x26, @"down": @0x28, @"left": @0x25, @"right": @0x27,
+            @"home": @0x24, @"end": @0x23, @"pgup": @0x21, @"pgdn": @0x22, @"insert": @0x2D, @"delete": @0x2E,
+            @"comma": @0xBC, @"period": @0xBE, @"slash": @0xBF, @"semicolon": @0xBA, @"apostrophe": @0xDE,
+            @"lbracket": @0xDB, @"rbracket": @0xDD, @"backslash": @0xDC, @"minus": @0xBD, @"equals": @0xBB, @"grave": @0xC0,
+            @"capslock": @0x14, @"pause": @0x13, @"print": @0x2C, @"scrolllock": @0x91,
+            @"lshift": @0xA0, @"rshift": @0xA1, @"lctrl": @0xA2, @"rctrl": @0xA3, @"lalt": @0xA4, @"ralt": @0xA5}];
+        d = m;
+    });
+    return d;
+}
+
+static int PadFlag(NSString *t) {
+    static NSDictionary *d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        d = @{@"a": @(A_FLAG), @"b": @(B_FLAG), @"x": @(X_FLAG), @"y": @(Y_FLAG), @"back": @(BACK_FLAG), @"start": @(PLAY_FLAG),
+              @"shoulderl": @(LB_FLAG), @"shoulderr": @(RB_FLAG), @"thumbl": @(LS_CLK_FLAG), @"thumbr": @(RS_CLK_FLAG),
+              @"dpad_up": @(UP_FLAG), @"dpad_down": @(DOWN_FLAG), @"dpad_left": @(LEFT_FLAG), @"dpad_right": @(RIGHT_FLAG)};
+    });
+    return [d[t] intValue];
+}
+
+static char ModBit(NSString *t) {
+    if ([t isEqualToString:@"lshift"] || [t isEqualToString:@"rshift"]) return 1;
+    if ([t isEqualToString:@"lctrl"] || [t isEqualToString:@"rctrl"]) return 2;
+    if ([t isEqualToString:@"lalt"] || [t isEqualToString:@"ralt"]) return 4;
+    return 0;
+}
+
+// One part of a token: down or up
+- (void)part:(NSString *)t dev:(NSString *)dev down:(BOOL)down mods:(char)mods {
+    if ([dev isEqualToString:@"gp"]) {
+        if ([t isEqualToString:@"triggerl_btn"]) [_support updateLeftTrigger:_ctl left:down ? 0xFF : 0];
+        else if ([t isEqualToString:@"triggerr_btn"]) [_support updateRightTrigger:_ctl right:down ? 0xFF : 0];
+        else if ([t isEqualToString:@"triggerl_r_btn"]) {
+            [_support updateLeftTrigger:_ctl left:down ? 0xFF : 0];
+            [_support updateRightTrigger:_ctl right:down ? 0xFF : 0];
+        } else {
+            int f = PadFlag(t);
+            if (!f) return;
+            if (down) [_support setButtonFlag:_ctl flags:f]; else [_support clearButtonFlag:_ctl flags:f];
+        }
+        [_support updateFinished:_ctl];
+        return;
+    }
+    NSString *act = down ? @"d" : @"u";
+    (void)act;
+    int btn = [t isEqualToString:@"mouse1"] ? BUTTON_LEFT : [t isEqualToString:@"mouse2"] ? BUTTON_RIGHT
+            : [t isEqualToString:@"mouse3"] ? BUTTON_MIDDLE : 0;
+    if (btn) { LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, btn); return; }
+    if ([t hasPrefix:@"mwheel_"]) {
+        if (down) LiSendHighResScrollEvent([t hasSuffix:@"up"] ? 120 : -120);
+        return;
+    }
+    NSNumber *vk = KeyCodes()[t];
+    if (vk) LiSendKeyboardEvent(0x8000 | vk.shortValue, down ? KEY_ACTION_DOWN : KEY_ACTION_UP, mods);
+}
+
+- (void)tokens:(NSArray<NSString *> *)ts dev:(NSString *)dev down:(BOOL)down {
+    char mods = 0;
+    for (NSString *t in ts) mods |= ModBit(t);
+    NSEnumerator *order = down ? ts.objectEnumerator : ts.reverseObjectEnumerator;
+    for (NSString *t in order) [self part:t dev:dev down:down mods:mods];
+}
+
+- (void)handle:(NSDictionary *)msg {
+    NSString *t = msg[@"t"], *dev = msg[@"dev"] ?: @"kb", *k = msg[@"k"];
+    if (![k isKindOfClass:[NSString class]] || !k.length) return;
+    int taps = MAX(1, [msg[@"taps"] intValue]);
+    NSArray *ts = [k componentsSeparatedByString:@"+"];
+    NSString *id_ = [NSString stringWithFormat:@"%@:%@", dev, k];
+    if ([t isEqualToString:@"down"]) {
+        if (_held[id_]) return;
+        _held[id_] = ts;
+        // an earlier taps-1 are quick complete taps; the last press stays down until release
+        for (int i = 1; i < taps; i++) {
+            [self tokens:ts dev:dev down:YES];
+            [self tokens:ts dev:dev down:NO];
+        }
+        [self tokens:ts dev:dev down:YES];
+    } else if ([t isEqualToString:@"up"]) {
+        NSArray *h = _held[id_];
+        if (!h) return;
+        [_held removeObjectForKey:id_];
+        [self tokens:h dev:dev down:NO];
+    }
+}
+
+- (void)releaseAll {
+    for (NSString *id_ in _held.allKeys) {
+        NSString *dev = [id_ hasPrefix:@"gp:"] ? @"gp" : @"kb";
+        [self tokens:_held[id_] dev:dev down:NO];
+    }
+    [_held removeAllObjects];
 }
 @end

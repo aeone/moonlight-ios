@@ -12,6 +12,17 @@ NS_ASSUME_NONNULL_BEGIN
 // If the first address cannot be reached, try this one once
 @property (nonatomic, copy, nullable) NSString *fallbackURL;
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port key:(NSString *)key path:(NSString *)path;
+// Pages can call window.webkit.messageHandlers.bridge.postMessage({t:'down'|'up', dev:'kb'|'gp', k:'lalt+3', taps:1}).
+// Set before the page loads to turn that on.
+@property (nonatomic, copy, nullable) void (^onBridge)(NSDictionary *msg);
+@end
+
+// Sends Star Citizen style input tokens ("lalt+3", "mouse2", "shoulderl+x") to the stream
+@class ControllerSupport, Controller;
+@interface SCInputSender : NSObject
+- (instancetype)initWithSupport:(nullable ControllerSupport *)support controller:(nullable Controller *)ctl;
+- (void)handle:(NSDictionary *)msg;
+- (void)releaseAll;
 @end
 
 // The one settings pane for the whole bottom half: page addresses and resets

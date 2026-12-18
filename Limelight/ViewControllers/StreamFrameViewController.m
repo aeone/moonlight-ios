@@ -92,6 +92,7 @@ static int gLastRot;
     InstrumentsSettingsView *_prefs;
     DeckView *_deck;
     InstrumentsView *_instruments;
+    SCInputSender *_scInput;
     ZoomView *_zoom;
     UISegmentedControl *_control;
 }
@@ -105,7 +106,7 @@ static int gLastRot;
 - (UISegmentedControl *)control { return _control; }
 
 // The tabs, left to right
-static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @2, @4, @6, @5, @7]; }
+static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6, @5, @7]; }
 
 // The keyboard, the gamepad and the zoom minimap each can be in only one pane at a time
 + (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : 0; }
@@ -119,7 +120,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @2, @4, @6, @5
     UIView *host = vc.view;
     ControllerSupport *cs = [vc paneControllerSupport];
     if (_control == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"system", @"buttons", @"wow", @"wowpad", @"zoom", @"cog"];
+        NSArray *icons = @[@"keyboard", @"gamepad", @"system", @"ship", @"buttons", @"wow", @"wowpad", @"zoom", @"cog"];
         NSMutableArray *items = [NSMutableArray array];
         for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
         _control = [[UISegmentedControl alloc] initWithItems:items];
@@ -153,6 +154,14 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @2, @4, @6, @5
         _instruments = [[InstrumentsView alloc] initWithHost:[vc paneHost] port:8744 key:@"SystemURL" path:@"sys.html"];
         _instruments.fallbackURL = @"http://100.117.150.48:8744/sys.html";
         [host addSubview:_instruments];
+    } else if (_mode == 9) {
+        _instruments = [[InstrumentsView alloc] initWithHost:[vc paneHost] port:8744 key:@"StarCitizenURL" path:@"sc.html"];
+        _instruments.fallbackURL = @"http://100.117.150.48:8744/sc.html";
+        ControllerSupport *scs = [vc paneControllerSupport];
+        _scInput = [[SCInputSender alloc] initWithSupport:scs controller:[scs getOscController]];
+        SCInputSender *sender = _scInput;
+        _instruments.onBridge = ^(NSDictionary *msg) { [sender handle:msg]; };
+        [host addSubview:_instruments];
     } else if (_mode == 5) {
         _zoom = [[ZoomView alloc] initWithStreamView:[vc paneStreamView]];
         [host addSubview:_zoom];
@@ -183,6 +192,8 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @2, @4, @6, @5
     [_gamepad releaseAll];
     [_gamepad removeFromSuperview];
     [_deck removeFromSuperview];
+    [_scInput releaseAll];
+    _scInput = nil;
     [_instruments removeFromSuperview];
     [_zoom stop];
     [_zoom removeFromSuperview];
