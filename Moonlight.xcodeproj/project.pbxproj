@@ -10,6 +10,9 @@
 		51110000000000000000000B /* SillSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51110000000000000000000A /* SillSession.swift */; };
 		51110000000000000000000D /* SillInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51110000000000000000000C /* SillInput.swift */; };
 		51110000000000000000000F /* SillInputHook.m in Sources */ = {isa = PBXBuildFile; fileRef = 51110000000000000000000E /* SillInputHook.m */; };
+		511100000000000000000011 /* SillCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000012 /* SillCatalog.swift */; };
+		511100000000000000000013 /* SillControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000014 /* SillControlsView.swift */; };
+		511100000000000000000015 /* SystemKeyboardView.m in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000016 /* SystemKeyboardView.m */; };
 		511100000000000000000004 /* SillHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000001 /* SillHub.swift */; };
 		511100000000000000000005 /* SillMessageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511100000000000000000002 /* SillMessageReader.swift */; };
 		511100000000000000000008 /* StreamProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 511100000000000000000007 /* StreamProtocol */; };
@@ -188,6 +191,10 @@
 		51110000000000000000000C /* SillInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillInput.swift; sourceTree = "<group>"; };
 		51110000000000000000000E /* SillInputHook.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SillInputHook.m; sourceTree = "<group>"; };
 		511100000000000000000010 /* SillInputHook.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SillInputHook.h; sourceTree = "<group>"; };
+		511100000000000000000012 /* SillCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillCatalog.swift; sourceTree = "<group>"; };
+		511100000000000000000014 /* SillControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillControlsView.swift; sourceTree = "<group>"; };
+		511100000000000000000016 /* SystemKeyboardView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SystemKeyboardView.m; sourceTree = "<group>"; };
+		511100000000000000000017 /* SystemKeyboardView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SystemKeyboardView.h; sourceTree = "<group>"; };
 		511100000000000000000001 /* SillHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillHub.swift; sourceTree = "<group>"; };
 		511100000000000000000002 /* SillMessageReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SillMessageReader.swift; sourceTree = "<group>"; };
 		A1C200010000000000000000 /* LaptopKeyboardView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LaptopKeyboardView.h; sourceTree = "<group>"; };
@@ -412,6 +419,8 @@
 				51110000000000000000000C /* SillInput.swift */,
 				51110000000000000000000E /* SillInputHook.m */,
 				511100000000000000000010 /* SillInputHook.h */,
+				511100000000000000000012 /* SillCatalog.swift */,
+				511100000000000000000014 /* SillControlsView.swift */,
 			);
 			path = Sill;
 			sourceTree = "<group>";
@@ -570,6 +579,8 @@
 				9819CC12254F107A008A7C8E /* RelativeTouchHandler.h */,
 				A1C200010000000000000000 /* LaptopKeyboardView.h */,
 				A1C200020000000000000000 /* LaptopKeyboardView.m */,
+				511100000000000000000016 /* SystemKeyboardView.m */,
+				511100000000000000000017 /* SystemKeyboardView.h */,
 				A1C200040000000000000000 /* TrackpadView.h */,
 				A1C200050000000000000000 /* TrackpadView.m */,
 				A1C200070000000000000000 /* GamepadView.h */,
@@ -959,6 +970,9 @@
 				511100000000000000000005 /* SillMessageReader.swift in Sources */,
 				51110000000000000000000B /* SillSession.swift in Sources */,
 				51110000000000000000000D /* SillInput.swift in Sources */,
+				511100000000000000000011 /* SillCatalog.swift in Sources */,
+				511100000000000000000013 /* SillControlsView.swift in Sources */,
+				511100000000000000000015 /* SystemKeyboardView.m in Sources */,
 				51110000000000000000000F /* SillInputHook.m in Sources */,
 				FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */,
 				9819CC22254F180F008A7C8E /* AbsoluteTouchHandler.m in Sources */,

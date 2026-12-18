@@ -56,6 +56,10 @@ import StreamProtocol
     private var moveScheduled = false
     private var inputsSent = 0
 
+    /// The windows, apps and menus, for the controls tab. Main queue.
+    public let catalog = SillCatalog()
+    private var menuToken = 0
+
     /// Main queue only.
     private let layer = AVSampleBufferDisplayLayer()
     /// The pointer: the host never draws the Mac's cursor into the video, so the client does.
@@ -69,6 +73,7 @@ import StreamProtocol
         self.name = macName
         self.view = view
         super.init()
+        catalog.session = self
         layer.backgroundColor = UIColor.black.cgColor
         layer.videoGravity = .resize   // StreamView sizes the layer to the video's own aspect
         layer.isHidden = true
@@ -247,7 +252,10 @@ import StreamProtocol
             if !admitted {
                 admitted = true
                 main { self.onStarted?() }
+                // Subscribe to the streamed app's menus (a kind 27 without an id)
+                if let c = connection { SillHub.send(.fetchMenu, Wire.encode(FetchMenu(token: nextMenuToken())), on: c) }
             }
+            main { self.catalog.apply(list) }
             if case .none = list.active, let c = connection {
                 SillHub.send(.selectSource, Wire.encode(StreamSource.desktop), on: c)
             }
@@ -269,6 +277,18 @@ import StreamProtocol
                   (p.seen ?? 0) >= inputsSent, !movePending else { return }
             cursor = (x, y)
             main { self.drawnCursor = (x, y) }
+        case .thumbnail:
+            guard let t = ImageBlob.decodeThumbnail(payload), let image = UIImage(data: t.jpeg) else { return }
+            main { self.catalog.thumbnails[t.windowID] = image; self.catalog.post() }
+        case .appList:
+            guard let apps = Wire.decode([AppInfo].self, from: payload) else { return }
+            main { self.catalog.apps = apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }; self.catalog.post() }
+        case .appIcon:
+            guard let i = ImageBlob.decodeIcon(payload), let image = UIImage(data: i.png) else { return }
+            main { self.catalog.icons[i.bundleID] = image; self.catalog.post() }
+        case .macMenu:
+            guard let menu = Wire.decode(MacMenu.self, from: payload) else { return }
+            main { self.catalog.apply(menu) }
         case .cursorShape:
             guard let blob = CursorShapeBlob.decode(payload), let image = UIImage(data: blob.png),
                   blob.size.width > 0, blob.size.height > 0 else { return }
@@ -291,11 +311,11 @@ import StreamProtocol
 
     // MARK: Input
 
-    /// Units for a relative move: a 1920-wide picture, whatever the Mac's own size.
+    /// Units for a relative move: a 960-wide picture, whatever the Mac's own size (1920 felt slow on Nyra).
     func videoAspectReference() -> (Double, Double) {
         let (w, h) = videoDims
-        guard w > 0, h > 0 else { return (1920, 1080) }
-        return (1920, 1920 * Double(h) / Double(w))
+        guard w > 0, h > 0 else { return (960, 540) }
+        return (960, 960 * Double(h) / Double(w))
     }
 
     /// Moves the pointer; moves go out at most once every 8 ms. Session queue.
@@ -323,6 +343,22 @@ import StreamProtocol
     func sendNow(_ event: InputEvent) {
         flushMove()
         send(event)
+    }
+
+    /// Strictly increasing per connection (the host echoes it in `answering`). Any queue.
+    func nextMenuToken() -> Int {
+        objc_sync_enter(self); defer { objc_sync_exit(self) }
+        menuToken += 1
+        return menuToken
+    }
+
+    /// A control message from the tab (any queue); `afterInput` sends any pending pointer move first.
+    func sendControl(_ kind: StreamMessageKind, _ payload: Data, afterInput: Bool = false) {
+        queue.async {
+            if afterInput { self.flushMove() }
+            guard self.admitted, !self.ended, let c = self.connection else { return }
+            SillHub.send(kind, payload, on: c)
+        }
     }
 
     private func send(_ event: InputEvent) {

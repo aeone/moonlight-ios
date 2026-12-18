@@ -25,13 +25,54 @@ static const KeyDef *rows[] = { row0, row1, row2, row3, row4, row5 };
 static BOOL gMacLabels;
 static NSString *const kMacLabelsChanged = @"LaptopKeyboardMacLabelsChanged";
 
-static NSString *KeyTitle(const KeyDef *k) {
+// What a key types, so the keys show it: the base label, the shifted one, and on a Mac (British)
+// the Option layer; on Windows (UK) the AltGr layer. Labels not listed stay as they are.
+typedef NS_OPTIONS(NSUInteger, KeyLayer) { KeyLayerShift = 1, KeyLayerOption = 2, KeyLayerAltGr = 4 };
+
+static NSDictionary<NSString *, NSString *> *Table(NSString *pairs) {
+    // "a=b c=d", space-separated; "sp" names a space
+    NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    for (NSString *p in [pairs componentsSeparatedByString:@" "]) {
+        NSRange eq = [p rangeOfString:@"=" options:0 range:NSMakeRange(1, p.length - 1)];
+        if (eq.location == NSNotFound) continue;
+        d[[p substringToIndex:eq.location]] = [p substringFromIndex:eq.location + 1];
+    }
+    return d;
+}
+
+static NSString *KeyTitle(const KeyDef *k, KeyLayer layer) {
+    static NSDictionary *macBase, *macShift, *macOption, *winShift, *winAltGr;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Labels are the Windows UK keyboard's; a British Mac puts § on the ` key, ` on the ISO \ key and \ on the # key
+        macBase = Table(@"`=§ \\=` #=\\");
+        macShift = Table(@"`=± 1=! 2=@ 3=£ 4=$ 5=% 6=^ 7=& 8=* 9=( 0=) -=_ ==+ [={ ]=} ;=: '=\" #=| \\=~ ,=< .=> /=?");
+        macOption = Table(@"a=å b=∫ c=ç d=∂ e=´ f=ƒ g=© h=˙ i=ˆ j=∆ k=˚ l=¬ m=µ n=˜ o=ø p=π q=œ r=® s=ß t=† u=¨ v=√ w=∑ x=≈ y=¥ z=Ω "
+                          "1=¡ 2=€ 3=# 4=¢ 5=∞ 6=§ 7=¶ 8=• 9=ª 0=º -=– ==≠ [=“ ]=‘ ;=… '=æ #=« ,=≤ .=≥ /=÷");
+        winShift = Table(@"`=¬ 1=! 2=\" 3=£ 4=$ 5=% 6=^ 7=& 8=* 9=( 0=) -=_ ==+ [={ ]=} ;=: '=@ #=~ \\=| ,=< .=> /=?");
+        winAltGr = Table(@"a=á e=é i=í o=ó u=ú 4=€ `=¦");
+    });
     NSString *l = [NSString stringWithUTF8String:k->label];
-    if (!gMacLabels) return l;
-    if ([l isEqualToString:@"ctrl"]) return @"⌃ control";
-    if ([l isEqualToString:@"win"]) return @"⌘ cmd";
-    if ([l isEqualToString:@"alt"]) return @"⌥ option";
-    return l;
+    if (gMacLabels) {
+        if ([l isEqualToString:@"ctrl"]) return @"⌃ control";
+        if ([l isEqualToString:@"win"]) return @"⌘ cmd";
+        if ([l isEqualToString:@"alt"]) return @"⌥ option";
+    }
+    BOOL letter = l.length == 1 && [[NSCharacterSet lowercaseLetterCharacterSet] characterIsMember:[l characterAtIndex:0]];
+    if (gMacLabels && (layer & KeyLayerOption)) {
+        NSString *o = macOption[l];
+        if (o) return (layer & KeyLayerShift) && letter ? o.uppercaseString : o;
+    }
+    if (!gMacLabels && (layer & KeyLayerAltGr)) {
+        NSString *o = winAltGr[l];
+        if (o) return (layer & KeyLayerShift) ? o.uppercaseString : o;
+    }
+    if (layer & KeyLayerShift) {
+        if (letter) return l.uppercaseString;
+        NSString *sh = (gMacLabels ? macShift : winShift)[l];
+        if (sh) return sh;
+    }
+    return (gMacLabels ? macBase[l] : nil) ?: l;
 }
 
 @implementation LaptopKeyboardView {
@@ -40,6 +81,8 @@ static NSString *KeyTitle(const KeyDef *k) {
     NSMutableSet<NSNumber *> *_heldModifierTags;         // latched modifiers
     NSMutableSet<NSNumber *> *_downTags;                 // normal keys currently down
     NSMutableSet<NSNumber *> *_lockedTags;               // latched modifiers that stay until tapped again (shift)
+    NSUInteger _shownLayer;                              // the KeyLayer the titles show
+    BOOL _titlesShown;
     NSMutableDictionary<NSNumber *, NSNumber *> *_pressStart;   // modifier tag -> touch-down time, while the finger is on it
     NSMutableSet<NSNumber *> *_heldTags;                 // modifiers held down by a finger (long press), released on lift
 }
@@ -47,14 +90,32 @@ static NSString *KeyTitle(const KeyDef *k) {
 + (void)setMacLabels:(BOOL)mac {
     if (gMacLabels == mac) return;
     gMacLabels = mac;
+    // every keyboard redraws, even with no modifier change
     [[NSNotificationCenter defaultCenter] postNotificationName:kMacLabelsChanged object:nil];
 }
 
+- (void)macLabelsChanged { _titlesShown = NO; [self retitleKeys]; }
+
 - (void)retitleKeys {
-    for (UIButton *b in _buttons) {
-        const KeyDef *k = [self defForButton:b];
-        if (k != NULL) [b setTitle:KeyTitle(k) forState:UIControlStateNormal];
+    KeyLayer layer = 0;
+    NSMutableSet *on = [_heldModifierTags mutableCopy];
+    [on unionSet:_heldTags];
+    for (NSNumber *t in on) {
+        const KeyDef *m = [self defForButton:(UIButton *)[self viewWithTag:t.integerValue]];
+        if (m == NULL) continue;
+        if (m->modifier == 0x01) layer |= KeyLayerShift;
+        if (m->modifier == 0x04) layer |= KeyLayerOption;
+        if (m->vk == (short)0xA5) layer |= KeyLayerAltGr;   // right alt
     }
+    if (layer == _shownLayer && _titlesShown) return;
+    _shownLayer = layer;
+    _titlesShown = YES;
+    [UIView performWithoutAnimation:^{
+        for (UIButton *b in self->_buttons) {
+            const KeyDef *k = [self defForButton:b];
+            if (k != NULL) { [b setTitle:KeyTitle(k, layer) forState:UIControlStateNormal]; [b layoutIfNeeded]; }
+        }
+    }];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -73,7 +134,7 @@ static NSString *KeyTitle(const KeyDef *k) {
         for (const KeyDef *k = rows[r]; k->label != NULL; k++, tag++) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
             b.tag = tag;
-            [b setTitle:KeyTitle(k) forState:UIControlStateNormal];
+            [b setTitle:KeyTitle(k, 0) forState:UIControlStateNormal];
             b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
             b.titleLabel.adjustsFontSizeToFitWidth = YES;
             b.backgroundColor = k->modifier ? [UIColor colorWithWhite:0.28 alpha:1] : [UIColor colorWithWhite:0.22 alpha:1];
@@ -85,7 +146,7 @@ static NSString *KeyTitle(const KeyDef *k) {
             _defs[@(tag)] = [NSValue valueWithPointer:k];
         }
     }
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retitleKeys) name:kMacLabelsChanged object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(macLabelsChanged) name:kMacLabelsChanged object:nil];
     return self;
 }
 
@@ -117,6 +178,11 @@ static NSString *KeyTitle(const KeyDef *k) {
 }
 
 - (void)keyDown:(UIButton *)b {
+    [self keyDownInner:b];
+    [self retitleKeys];
+}
+
+- (void)keyDownInner:(UIButton *)b {
     const KeyDef *k = [self defForButton:b];
     if (k->modifier) {
         // Touch down on a modifier: if it was latched, this tap unlatches it. Otherwise it goes down at once; a quick tap
@@ -142,6 +208,11 @@ static NSString *KeyTitle(const KeyDef *k) {
 }
 
 - (void)keyUp:(UIButton *)b {
+    [self keyUpInner:b];
+    [self retitleKeys];
+}
+
+- (void)keyUpInner:(UIButton *)b {
     const KeyDef *k = [self defForButton:b];
     if (k->modifier) {
         NSNumber *t = @(b.tag);
@@ -195,6 +266,7 @@ static NSString *KeyTitle(const KeyDef *k) {
     [_heldTags removeAllObjects];
     [_lockedTags removeAllObjects];
     [_pressStart removeAllObjects];
+    [self retitleKeys];
 }
 
 @end

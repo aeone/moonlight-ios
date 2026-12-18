@@ -22,6 +22,7 @@
 #import "InstrumentsView.h"
 #import "ZoomView.h"
 #import "SVGIcon.h"
+#import "SystemKeyboardView.h"
 #endif
 
 #include <sys/socket.h>
@@ -65,6 +66,8 @@ static int gLastRot;
 - (ControllerSupport *)paneControllerSupport;
 - (StreamView *)paneStreamView;
 - (NSString *)paneHost;
+- (SillSession *)paneSillSession;
+- (BOOL)paneIsSill;
 - (void)place:(UIView *)v rect:(CGRect)r;
 - (void)paneModeChosen:(id)pane;
 @end
@@ -73,7 +76,8 @@ static int gLastRot;
 // the stream, and a second above it when the stream is on an external screen.
 // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 Star Citizen telemetry deck (opened from Settings > Other, no tab of its own),
 // 4 WoW page (8744), 5 zoom + minimap, 6 WoW page between the two halves of a gamepad, 7 settings,
-// 8 System page (8744/sys.html: windows, shortcuts, Start menu, tray)
+// 8 System page (8744/sys.html: windows, shortcuts, Start menu, tray), 10 Sill controls (a Mac's windows, apps and menus),
+// 11 the iOS keyboard
 @interface CompanionPane : NSObject
 @property (nonatomic) NSInteger mode;
 @property (nonatomic, readonly) UISegmentedControl *control;
@@ -95,6 +99,8 @@ static int gLastRot;
     InstrumentsView *_instruments;
     SCInputSender *_scInput;
     ZoomView *_zoom;
+    SillControlsView *_sill;
+    SystemKeyboardView *_sysKb;
     UISegmentedControl *_control;
 }
 
@@ -106,11 +112,20 @@ static int gLastRot;
 
 - (UISegmentedControl *)control { return _control; }
 
-// The tabs, left to right
-static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6, @5, @7]; }
+// The tabs, left to right. A Mac (Sill) has no Windows helper pages: its own controls take their place.
+- (NSArray<NSNumber *> *)tabModes {
+    return [_vc paneIsSill] ? @[@0, @11, @10, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @2, @4, @6, @5, @7];
+}
+static NSString *TabIcon(NSInteger m) {
+    switch (m) {
+        case 0: return @"keyboard"; case 1: return @"gamepad"; case 2: return @"buttons"; case 4: return @"wow";
+        case 5: return @"zoom"; case 6: return @"wowpad"; case 7: return @"cog"; case 8: return @"system";
+        case 9: return @"ship"; case 10: return @"system"; case 11: return @"typing"; default: return @"cog";
+    }
+}
 
 // The keyboard, the gamepad and the zoom minimap each can be in only one pane at a time
-+ (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : 0; }
++ (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : m == 11 ? 4 : 0; }
 + (BOOL)mode:(NSInteger)a conflictsWith:(NSInteger)b {
     NSInteger g = [self groupOf:a];
     return g != 0 && g == [self groupOf:b];
@@ -121,9 +136,8 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     UIView *host = vc.view;
     ControllerSupport *cs = [vc paneControllerSupport];
     if (_control == nil) {
-        NSArray *icons = @[@"keyboard", @"gamepad", @"system", @"ship", @"buttons", @"wow", @"wowpad", @"zoom", @"cog"];
         NSMutableArray *items = [NSMutableArray array];
-        for (NSString *n in icons) [items addObject:[SVGIcon imageNamed:n pointSize:26]];
+        for (NSNumber *m in [self tabModes]) [items addObject:[SVGIcon imageNamed:TabIcon(m.integerValue) pointSize:26]];
         _control = [[UISegmentedControl alloc] initWithItems:items];
         _control.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         _control.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
@@ -175,6 +189,12 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     } else if (_mode == 2) {
         _deck = [[DeckView alloc] initWithFrame:CGRectZero];
         [host addSubview:_deck];
+    } else if (_mode == 10 && [vc paneSillSession] != nil) {
+        _sill = [[SillControlsView alloc] initWithSession:[vc paneSillSession]];
+        [host addSubview:_sill];
+    } else if (_mode == 11) {
+        _sysKb = [[SystemKeyboardView alloc] initWithFrame:CGRectZero];
+        [host addSubview:_sysKb];
     } else {
         _mode = 0;
         _kb = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
@@ -182,7 +202,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
         [host addSubview:_kb];
         [host addSubview:_trackpad];
     }
-    NSUInteger tab = [TabModes() indexOfObject:@(_mode)];
+    NSUInteger tab = [[self tabModes] indexOfObject:@(_mode)];
     _control.selectedSegmentIndex = tab == NSNotFound ? UISegmentedControlNoSegment : (NSInteger)tab;
 }
 
@@ -199,6 +219,9 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     [_zoom stop];
     [_zoom removeFromSuperview];
     [_prefs removeFromSuperview];
+    [_sill removeFromSuperview];
+    [_sysKb removeFromSuperview];
+    _sill = nil; _sysKb = nil;
     _kb = nil; _trackpad = nil; _gamepad = nil; _deck = nil; _instruments = nil; _zoom = nil; _prefs = nil;
 }
 
@@ -209,7 +232,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
 }
 
 - (void)chooseMode:(NSInteger)mode {
-    if (mode == _mode && (_kb || _gamepad || _deck || _instruments || _zoom || _prefs)) return;
+    if (mode == _mode && (_kb || _gamepad || _deck || _instruments || _zoom || _prefs || _sill || _sysKb)) return;
     [self removeViews];
     _mode = mode;
     [self install];
@@ -218,7 +241,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
 
 - (void)controlChanged:(UISegmentedControl *)c {
     if (c.selectedSegmentIndex == UISegmentedControlNoSegment) return;
-    [self chooseMode:TabModes()[c.selectedSegmentIndex].integerValue];
+    [self chooseMode:[self tabModes][c.selectedSegmentIndex].integerValue];
     [_vc paneModeChosen:self];
 }
 
@@ -239,7 +262,7 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
         [vc place:_gamepad rect:CGRectMake(px, top, w, bottomH)];   // above the page; only its buttons take touches
         return;
     }
-    UIView *alt = _prefs ?: _gamepad ?: _deck ?: _zoom ?: _instruments;
+    UIView *alt = _prefs ?: _gamepad ?: _deck ?: _zoom ?: _instruments ?: _sill ?: _sysKb;
     if (alt != nil) {
         [vc place:alt rect:CGRectMake(px, top, w, bottomH)];
         return;
@@ -650,7 +673,8 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
     if (_extAttached) {
         // the stream's own place above the fold holds a second pane while the stream is elsewhere
         if (_topPane == nil) {
-            _topPane = [[CompanionPane alloc] initWithController:self mode:([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 8 : 4)];
+            NSInteger topMode = [self paneIsSill] ? 10 : ([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 8 : 4);
+            _topPane = [[CompanionPane alloc] initWithController:self mode:topMode];
             [_topPane install];
         }
         [_topPane layoutInRect:streamRect full:full bottom:NO];
@@ -706,6 +730,8 @@ static NSArray<NSNumber *> *TabModes(void) { return @[@0, @1, @8, @9, @2, @4, @6
 - (ControllerSupport *)paneControllerSupport { return _controllerSupport; }
 - (StreamView *)paneStreamView { return _streamView; }
 - (NSString *)paneHost { return self.streamConfig.host; }
+- (SillSession *)paneSillSession { return _sillSession; }
+- (BOOL)paneIsSill { return self.streamConfig.sillMac != nil; }
 
 - (void)toggleLaptopMode {
     _manualLaptop = !_manualLaptop;
