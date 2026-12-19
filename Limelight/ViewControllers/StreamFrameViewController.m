@@ -17,6 +17,9 @@
 #import "AppDelegate.h"
 #import "LaptopKeyboardView.h"
 #import "TrackpadView.h"
+#if !TARGET_OS_TV
+#import <CoreMotion/CoreMotion.h>
+#endif
 #import "GamepadView.h"
 #import "DeckView.h"
 #import "InstrumentsView.h"
@@ -365,6 +368,11 @@ static NSString *TabIcon(NSInteger m) {
     UIButton *_laptopButton;
     UIButton *_lockButton;
     UIInterfaceOrientationMask _orientationLock;   // 0: turns freely
+    // Half-folded: which portrait, read from gravity (UIKit's own guess misses one of the poses)
+    CMMotionManager *_foldMotion;
+    UIInterfaceOrientationMask _foldedPortrait;
+    UIInterfaceOrientationMask _foldCandidate;
+    int _foldVotes;
     BOOL _hasHinge;
 #endif
     
@@ -811,6 +819,9 @@ static NSString *TabIcon(NSInteger m) {
     // A lock belongs to the pose it was set in
     _orientationLock = 0;
     [self updateLockButton];
+    _foldVotes = 0;
+    _foldCandidate = 0;
+    [self watchFoldGravity:folded];
     [self applyLaptopOrientation];
     [self updateBottomHalf];
 }
@@ -836,7 +847,43 @@ static NSString *TabIcon(NSInteger m) {
 // companion goes below the stream. The lock button holds whichever way it is now.
 - (UIInterfaceOrientationMask)allowedOrientations {
     if (_orientationLock != 0) return _orientationLock;
-    return _halfFolded ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskAll;
+    if (_halfFolded) return _foldedPortrait != 0 ? _foldedPortrait : UIInterfaceOrientationMaskPortraitUpsideDown;
+    return UIInterfaceOrientationMaskAll;
+}
+
+// Half-folded, iOS reads the pose from one half's sensor, and in the usual laptop pose that half
+// lies flat: it then reports face-up and never turns the screen round. So pick the portrait from
+// gravity: the half with the sensor upright and its top edge up means plain portrait; anything else
+// (that half flat, or upright the other way up) means upside-down. Held for ~0.6 s before it turns.
+- (void)watchFoldGravity:(BOOL)on {
+    if (!on) {
+        [_foldMotion stopDeviceMotionUpdates];
+        _foldMotion = nil;
+        return;
+    }
+    if (_foldMotion != nil) return;
+    _foldMotion = [[CMMotionManager alloc] init];
+    if (!_foldMotion.deviceMotionAvailable) { _foldMotion = nil; return; }
+    _foldMotion.deviceMotionUpdateInterval = 0.2;
+    __weak typeof(self) weakSelf = self;
+    [_foldMotion startDeviceMotionUpdatesToQueue:[NSOperationQueue mainQueue] withHandler:^(CMDeviceMotion *motion, NSError *error) {
+        typeof(self) strongSelf = weakSelf;
+        if (strongSelf == nil || motion == nil) return;
+        [strongSelf foldGravity:motion.gravity];
+    }];
+}
+
+- (void)foldGravity:(CMAcceleration)g {
+    if (!_halfFolded || _orientationLock != 0) return;
+    UIInterfaceOrientationMask want;
+    if (g.y < -0.5) want = UIInterfaceOrientationMaskPortrait;
+    else if (g.y > 0.5 || fabs(g.z) > 0.75) want = UIInterfaceOrientationMaskPortraitUpsideDown;
+    else return;   // in between: keep what it is
+    if (want != _foldCandidate) { _foldCandidate = want; _foldVotes = 0; }
+    if (++_foldVotes < 3 || want == [self allowedOrientations]) return;
+    Log(LOG_I, @"Half-folded: gravity (%.2f, %.2f, %.2f) turns to %@", g.x, g.y, g.z, want == UIInterfaceOrientationMaskPortrait ? @"portrait" : @"upside-down portrait");
+    _foldedPortrait = want;
+    [self applyLaptopOrientation];
 }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
@@ -1041,6 +1088,7 @@ static NSString *TabIcon(NSInteger m) {
 - (void) returnToMainFrame {
 #if !TARGET_OS_TV
     [self stopPictureInPicture];
+    [self watchFoldGravity:NO];
     ((AppDelegate*)[UIApplication sharedApplication].delegate).allowPortrait = NO;
 #endif
     // Reset display mode back to default

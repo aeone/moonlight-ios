@@ -34,6 +34,8 @@
 - (id) initForAddWithCallback:(id<HostCallback>)callback;
 #if !TARGET_OS_TV
 - (id) initWithSillMac:(SillMac*)mac andCallback:(id<HostCallback>)callback;
+/// Shows it as the host whose apps are on screen
+- (void) setChosen:(BOOL)chosen;
 #endif
 
 @end

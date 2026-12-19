@@ -52,6 +52,11 @@
     UIAlertController* _pairAlert;
     LoadingFrameViewController* _loadingFrame;
     UIScrollView* hostScrollView;
+    // With a host chosen, the host list stays beside its apps (master and detail): a column at the
+    // left, or in portrait a row along the top. _listInset is the room the apps leave it.
+    BOOL _hostDetail;
+    BOOL _hostStrip;
+    UIEdgeInsets _listInset;
     FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
@@ -307,7 +312,12 @@ static NSMutableSet* hostList;
     [self disableUpButton];
     
     [self.collectionView reloadData];
+#if TARGET_OS_TV
     [self.view addSubview:hostScrollView];
+#else
+    [self applyHostListLayout];
+    [self updateHosts];
+#endif
 }
 
 - (void) receivedAssetForApp:(TemporaryApp*)app {
@@ -343,6 +353,10 @@ static NSMutableSet* hostList;
     _selectedHost = host;
     [self updateTitle];
     [self enableUpButton];
+#if !TARGET_OS_TV
+    [self applyHostListLayout];
+    [self updateHosts];   // marks the chosen host
+#endif
     [self disableNavigation];
     
 #if TARGET_OS_TV
@@ -1211,30 +1225,85 @@ static NSMutableSet* hostList;
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
     
+#if TARGET_OS_TV
     [self adjustScrollViewForSafeArea:self.collectionView];
     [self adjustScrollViewForSafeArea:self->hostScrollView];
+#else
+    [self applyHostListLayout];
+#endif
 }
 
-// Below the bar: the whole height on iOS (a grid that scrolls down), the top half on tvOS (one row)
+// Below the bar: the whole height on iOS (a grid that scrolls down), the top half on tvOS (one row).
+// With a host chosen, a column at the left or a row along the top, held still while the apps scroll
+// (the list is a subview of the apps' collection view, so it moves with the scroll position).
 - (CGRect)hostListFrame {
     CGFloat top = self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height;
 #if TARGET_OS_TV
     return CGRectMake(0, top, self.view.frame.size.width, self.view.frame.size.height / 2);
 #else
-    return CGRectMake(0, top, self.view.frame.size.width, MAX(0, self.view.frame.size.height - top));
+    if (!_hostDetail) {
+        return CGRectMake(0, top, self.view.frame.size.width, MAX(0, self.view.frame.size.height - top));
+    }
+    UICollectionView* cv = self.collectionView;
+    CGFloat x = cv.contentOffset.x + cv.adjustedContentInset.left - _listInset.left;
+    CGFloat y = top + cv.contentOffset.y + cv.adjustedContentInset.top - _listInset.top;
+    CGFloat screenY = top + cv.adjustedContentInset.top - _listInset.top;
+    if (_hostStrip) {
+        CGFloat sides = cv.adjustedContentInset.left + cv.adjustedContentInset.right - _listInset.left;
+        return CGRectMake(x, y, MAX(0, cv.bounds.size.width - sides), _listInset.top);
+    }
+    return CGRectMake(x, y, _listInset.left, MAX(0, cv.bounds.size.height - screenY));
 #endif
 }
+
+#if !TARGET_OS_TV
+static const CGFloat kHostColumnWidth = 136;
+static const CGFloat kHostRowHeight = 128;
+
+// Places the host list for the mode it's in (a grid alone, or beside a host's apps) and leaves the
+// apps room for it. Lays the hosts out again when the mode or the list's size changes.
+- (void)applyHostListLayout {
+    BOOL detail = _selectedHost != nil;
+    BOOL strip = detail && self.view.bounds.size.height > self.view.bounds.size.width;
+    CGFloat side = (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) ? 20 : 0;
+    _listInset = UIEdgeInsetsZero;
+    if (strip) _listInset.top = kHostRowHeight;
+    else if (detail) _listInset.left = kHostColumnWidth;
+    self.collectionView.contentInset = UIEdgeInsetsMake(_listInset.top, side + _listInset.left, 0, side);
+    hostScrollView.contentInset = detail ? UIEdgeInsetsZero : UIEdgeInsetsMake(0, side, 0, side);
+    BOOL modeChanged = detail != _hostDetail || strip != _hostStrip;
+    _hostDetail = detail;
+    _hostStrip = strip;
+    hostScrollView.backgroundColor = detail ? (self.collectionView.backgroundColor ?: [UIColor blackColor]) : nil;
+    CGRect frame = [self hostListFrame];
+    BOOL resized = !CGSizeEqualToSize(frame.size, hostScrollView.frame.size);
+    hostScrollView.frame = frame;
+    if (hostScrollView.superview != self.view) [self.view addSubview:hostScrollView];
+    [self.view bringSubviewToFront:hostScrollView];
+    if (modeChanged || resized) [self updateHosts];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if (scrollView != self.collectionView || !_hostDetail) return;
+    hostScrollView.frame = [self hostListFrame];
+    [self.view bringSubviewToFront:hostScrollView];
+}
+#endif
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
 
     // Our view can change size (like when an iPhone Duo is folded or unfolded),
     // so keep the host list sized to it and lay the hosts out again if it changes.
+#if TARGET_OS_TV
     CGRect hostFrame = [self hostListFrame];
     if (hostScrollView != nil && !CGSizeEqualToSize(hostScrollView.frame.size, hostFrame.size)) {
         hostScrollView.frame = hostFrame;
         [self updateHosts];
     }
+#else
+    if (hostScrollView != nil) [self applyHostListLayout];
+#endif
 
 #if !TARGET_OS_TV
     // The app tiles are scaled when their cells are configured, so reload them
@@ -1592,7 +1661,9 @@ static NSMutableSet* hostList;
     @synchronized (hostList) {
         NSArray* sortedHostList = [[hostList allObjects] sortedArrayUsingSelector:@selector(compareName:)];
         for (TemporaryHost* comp in sortedHostList) {
-            [moonlight addObject:[[UIComputerView alloc] initWithComputer:comp andCallback:self]];
+            UIComputerView* v = [[UIComputerView alloc] initWithComputer:comp andCallback:self];
+            [v setChosen:comp == _selectedHost];
+            [moonlight addObject:v];
             // Start jobs to decode the box art in advance
             for (TemporaryApp* app in comp.appList) {
                 dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
@@ -1608,11 +1679,25 @@ static NSMutableSet* hostList;
     // Update the title in case we now have a PC
     [self updateTitle];
 
+    if (_hostStrip) {
+        // One row along the top, beside the chosen host's apps: Sill Macs, then Moonlight hosts
+        NSArray<UIComputerView*>* all = [sill arrayByAddingObjectsFromArray:moonlight];
+        hostScrollView.alwaysBounceVertical = NO;
+        hostScrollView.alwaysBounceHorizontal = YES;
+        CGFloat cell = 112, x = 8, h = hostScrollView.bounds.size.height;
+        for (UIComputerView* v in all) {
+            v.center = CGPointMake(x + cell / 2, h / 2);
+            [hostScrollView addSubview:v];
+            x += cell;
+        }
+        [hostScrollView setContentSize:CGSizeMake(x + 8, h)];
+        return;
+    }
     hostScrollView.alwaysBounceVertical = YES;
     hostScrollView.alwaysBounceHorizontal = NO;
     CGFloat width = hostScrollView.bounds.size.width - hostScrollView.contentInset.left - hostScrollView.contentInset.right;
     CGFloat margin = 12 + MAX(self.view.safeAreaInsets.left, self.view.safeAreaInsets.right) - hostScrollView.contentInset.left;
-    margin = MAX(12, margin);
+    margin = _hostDetail ? 12 : MAX(12, margin);
     CGFloat usable = MAX(1, width - 2 * margin);
     NSInteger columns = MAX(1, (NSInteger)floor(usable / 118));
     CGFloat cell = usable / columns;
@@ -1623,6 +1708,8 @@ static NSMutableSet* hostList;
         heading.text = title.uppercaseString;
         heading.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
         heading.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+        heading.adjustsFontSizeToFitWidth = YES;
+        heading.minimumScaleFactor = 0.7;
         [self->hostScrollView addSubview:heading];
         y += 28;
         CGFloat rowHeight = 0;
@@ -1769,7 +1856,11 @@ static NSMutableSet* hostList;
         _sortedAppList = visibleAppList;
     }
     
+#if TARGET_OS_TV
     [hostScrollView removeFromSuperview];
+#else
+    [self applyHostListLayout];
+#endif
     [self.collectionView reloadData];
 }
 

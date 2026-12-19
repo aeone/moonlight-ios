@@ -181,6 +181,11 @@ static const int LABEL_DY = 20;
     return self;
 }
 
+- (void) setChosen:(BOOL)chosen {
+    self.backgroundColor = chosen ? [UIColor colorWithWhite:1 alpha:0.16] : nil;
+    self.layer.cornerRadius = 12;
+}
+
 - (void) sillClicked {
     [_callback sillMacClicked:_sillMac view:self];
 }
