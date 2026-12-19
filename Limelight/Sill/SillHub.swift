@@ -77,6 +77,9 @@ struct SillSavedMac: Codable {
     /// the person (Sill doesn't advertise it and iOS can't look it up), and its last IPv4 address on the LAN.
     var wakeAddress: String?
     var lastIP: String?
+    /// The Mac's device on the wake helper (SillWakeHelper), and its name there.
+    var helperDevice: String?
+    var helperDeviceName: String?
 }
 
 enum SillSavedMacs {
@@ -256,17 +259,43 @@ enum SillSavedMacs {
         SillSavedMacs.save(saved)
     }
 
-    /// Sends the Mac's magic packet (three times, a second apart); false with no wake address.
+    /// The Mac's device on the wake helper, by its name there, or nil.
+    @objc public func helperDeviceName(_ name: String) -> String? {
+        guard let mac = savedMac(forBonjourName: name), mac.helperDevice != nil else { return nil }
+        return mac.helperDeviceName ?? "a device"
+    }
+
+    /// Wakes this Mac through the wake helper's device (nil: not through the helper).
+    @objc public func setHelperDevice(_ device: SillWakeHelperDevice?, for name: String) {
+        updateSaved(name) { $0.helperDevice = device?.id; $0.helperDeviceName = device?.name }
+    }
+
+    /// Whether this phone has any way to wake the Mac.
+    @objc public func canWake(_ name: String) -> Bool {
+        guard let mac = savedMac(forBonjourName: name) else { return false }
+        return mac.wakeAddress != nil || (mac.helperDevice != nil && SillWakeHelper.shared.signedIn)
+    }
+
+    /// Wakes the Mac every way this phone can: its magic packet (three times, a second apart) and the wake helper.
+    /// False when there is no way.
     @objc @discardableResult public func wake(_ name: String) -> Bool {
-        guard let mac = savedMac(forBonjourName: name), let address = mac.wakeAddress, let bytes = SillWake.bytes(address) else { return false }
-        let ip = mac.lastIP
-        DispatchQueue.global(qos: .userInitiated).async {
-            for i in 0..<3 {
-                if i > 0 { Thread.sleep(forTimeInterval: 1) }
-                SillWake.send(bytes, lastIP: ip)
-            }
+        guard let mac = savedMac(forBonjourName: name) else { return false }
+        var any = false
+        if let device = mac.helperDevice, SillWakeHelper.shared.signedIn {
+            SillWakeHelper.shared.wake(device: device)
+            any = true
         }
-        return true
+        if let address = mac.wakeAddress, let bytes = SillWake.bytes(address) {
+            let ip = mac.lastIP
+            DispatchQueue.global(qos: .userInitiated).async {
+                for i in 0..<3 {
+                    if i > 0 { Thread.sleep(forTimeInterval: 1) }
+                    SillWake.send(bytes, lastIP: ip)
+                }
+            }
+            any = true
+        }
+        return any
     }
 
     /// Waits on the main queue until the Mac is on the network (true) or `seconds` pass (false).
@@ -593,5 +622,169 @@ enum SillWake {
                 }
             }
         }
+    }
+}
+
+// MARK: - Wake Helper (UpSnap)
+
+/// One device an UpSnap server knows.
+@objc public final class SillWakeHelperDevice: NSObject {
+    @objc public let id: String
+    @objc public let name: String
+    @objc public let detail: String
+    init(id: String, name: String, detail: String) { self.id = id; self.name = name; self.detail = detail }
+}
+
+/// An UpSnap server (https://github.com/seriousm4x/UpSnap) on the Mac's home network sends the magic packet for this
+/// phone: it can broadcast there, which iOS won't let this app do, and over Tailscale it can be reached from anywhere.
+/// Signed in once with an UpSnap user (best one allowed to wake only the Macs it needs); the address and user are kept
+/// in the app's settings, the password in the Keychain. UpSnap is PocketBase: `auth-with-password` gives a token,
+/// `GET /api/upsnap/wake/{id}` with it wakes a device.
+@objc public final class SillWakeHelper: NSObject {
+    @objc public static let shared = SillWakeHelper()
+    private static let urlKey = "SillWakeHelperURL"
+    private static let userKey = "SillWakeHelperUser"
+    private static let collectionKey = "SillWakeHelperCollection"
+    private static let service = "Moonlight Fork Wake Helper"
+    private var token: String?
+
+    @objc public var url: String? { UserDefaults.standard.string(forKey: Self.urlKey) }
+    @objc public var user: String? { UserDefaults.standard.string(forKey: Self.userKey) }
+    @objc public var signedIn: Bool { url != nil && user != nil && password != nil }
+
+    /// "wol.example.ts.net" or "https://wol.example.ts.net/" → "https://wol.example.ts.net"
+    static func normalisedURL(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespaces)
+        if !s.contains("://") { s = "https://" + s }
+        while s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+
+    /// Signs in to the helper and keeps it; `completion` gets nil, or what went wrong, on the main queue.
+    @objc public func signIn(url: String, user: String, password: String, completion: @escaping (String?) -> Void) {
+        let base = Self.normalisedURL(url)
+        let who = user.trimmingCharacters(in: .whitespaces)
+        authenticate(base: base, user: who, password: password, collections: ["users", "_superusers"]) { error in
+            if error == nil {
+                UserDefaults.standard.set(base, forKey: Self.urlKey)
+                UserDefaults.standard.set(who, forKey: Self.userKey)
+                Self.savePassword(password, user: who)
+            }
+            DispatchQueue.main.async { completion(error) }
+        }
+    }
+
+    @objc public func signOut() {
+        if let user { Self.savePassword(nil, user: user) }
+        UserDefaults.standard.removeObject(forKey: Self.urlKey)
+        UserDefaults.standard.removeObject(forKey: Self.userKey)
+        UserDefaults.standard.removeObject(forKey: Self.collectionKey)
+        token = nil
+    }
+
+    /// The devices this user may see, by name; on the main queue.
+    @objc public func devices(_ completion: @escaping ([SillWakeHelperDevice]?, String?) -> Void) {
+        call("/api/collections/devices/records?perPage=200&sort=name", timeout: 15) { data, error in
+            var list: [SillWakeHelperDevice]?
+            var problem = error
+            if let data {
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let items = json["items"] as? [[String: Any]] {
+                    list = items.compactMap { item in
+                        guard let id = item["id"] as? String else { return nil }
+                        let parts = [item["ip"] as? String, item["mac"] as? String].compactMap { $0 }.filter { !$0.isEmpty }
+                        return SillWakeHelperDevice(id: id, name: item["name"] as? String ?? id, detail: parts.joined(separator: " · "))
+                    }
+                } else { problem = "The helper's answer wasn't a device list." }
+            }
+            DispatchQueue.main.async { completion(list, problem) }
+        }
+    }
+
+    /// Asks the helper to wake a device. UpSnap answers once the device is up (or gives up), so this doesn't wait.
+    func wake(device id: String) {
+        call("/api/upsnap/wake/\(id)", timeout: 120) { _, error in
+            if let error { NSLog("Sill: the wake helper couldn't wake \(id): \(error)") }
+        }
+    }
+
+    // MARK: Requests
+
+    /// A signed-in GET; signs in again once if the token is missing or has run out. `done` runs off the main queue.
+    private func call(_ path: String, timeout: TimeInterval, retried: Bool = false, done: @escaping (Data?, String?) -> Void) {
+        guard let base = url, let user, let password else { done(nil, "Not signed in to a wake helper."); return }
+        guard let token else {
+            if retried { done(nil, "Couldn't sign in to the wake helper."); return }
+            let collections = [UserDefaults.standard.string(forKey: Self.collectionKey) ?? "users", "_superusers"]
+            authenticate(base: base, user: user, password: password, collections: collections) { error in
+                if let error { done(nil, error); return }
+                self.call(path, timeout: timeout, retried: true, done: done)
+            }
+            return
+        }
+        guard let u = URL(string: base + path) else { done(nil, "The helper's address isn't a web address."); return }
+        var req = URLRequest(url: u, timeoutInterval: timeout)
+        req.setValue(token, forHTTPHeaderField: "Authorization")
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (status == 401 || status == 403) && !retried {
+                self.token = nil
+                self.call(path, timeout: timeout, retried: true, done: done)
+                return
+            }
+            if let error { done(nil, error.localizedDescription); return }
+            if status != 200 { done(nil, Self.message(data) ?? "The helper answered \(status)."); return }
+            done(data, nil)
+        }.resume()
+    }
+
+    /// Tries each PocketBase collection in turn (an UpSnap user, then an UpSnap admin).
+    private func authenticate(base: String, user: String, password: String, collections: [String], done: @escaping (String?) -> Void) {
+        guard let first = collections.first else { done("The helper didn't accept that user and password."); return }
+        guard let u = URL(string: "\(base)/api/collections/\(first)/auth-with-password") else { done("The helper's address isn't a web address."); return }
+        var req = URLRequest(url: u, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["identity": user, "password": password])
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            if let error { done(error.localizedDescription); return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 200, let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let t = json["token"] as? String {
+                self.token = t
+                UserDefaults.standard.set(first, forKey: Self.collectionKey)
+                done(nil)
+                return
+            }
+            if status == 400 || status == 404 {
+                self.authenticate(base: base, user: user, password: password, collections: Array(collections.dropFirst()), done: done)
+                return
+            }
+            done(Self.message(data) ?? "The helper answered \(status).")
+        }.resume()
+    }
+
+    private static func message(_ data: Data?) -> String? {
+        guard let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["message"] as? String
+    }
+
+    // MARK: Keychain
+
+    private var password: String? {
+        guard let user else { return nil }
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+                                kSecAttrAccount as String: user, kSecReturnData as String: true]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func savePassword(_ password: String?, user: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: user]
+        SecItemDelete(q as CFDictionary)
+        guard let password else { return }
+        var add = q
+        add[kSecValueData as String] = Data(password.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
     }
 }

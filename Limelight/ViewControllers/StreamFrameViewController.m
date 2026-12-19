@@ -363,6 +363,8 @@ static NSString *TabIcon(NSInteger m) {
     BOOL _pipRestoring;
     NSTimer *_pipGuardTimer;
     UIButton *_laptopButton;
+    UIButton *_lockButton;
+    UIInterfaceOrientationMask _orientationLock;   // 0: turns freely
     BOOL _hasHinge;
 #endif
     
@@ -710,6 +712,17 @@ static NSString *TabIcon(NSInteger m) {
     _laptopButton.hidden = _hasHinge && ![[NSProcessInfo processInfo].arguments containsObject:@"-laptopPreview"];
     _laptopButton.frame = CGRectMake(full.size.width - 44 - self.view.safeAreaInsets.right, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_laptopButton];
+    if (_lockButton == nil) {
+        _lockButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _lockButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        _lockButton.layer.cornerRadius = 16;
+        [_lockButton addTarget:self action:@selector(toggleOrientationLock) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:_lockButton];
+        [self updateLockButton];
+    }
+    CGFloat lockX = full.size.width - 44 - self.view.safeAreaInsets.right - (_laptopButton.hidden ? 0 : 44);
+    _lockButton.frame = CGRectMake(lockX, self.view.safeAreaInsets.top + 6, 36, 32);
+    [self.view bringSubviewToFront:_lockButton];
 
     if (!_laptopMode || _bottomPane == nil) {
         return;
@@ -795,6 +808,9 @@ static NSString *TabIcon(NSInteger m) {
 - (void)setHalfFolded:(BOOL)folded {
     if (folded == _halfFolded) return;
     _halfFolded = folded;
+    // A lock belongs to the pose it was set in
+    _orientationLock = 0;
+    [self updateLockButton];
     [self applyLaptopOrientation];
     [self updateBottomHalf];
 }
@@ -816,10 +832,37 @@ static NSString *TabIcon(NSInteger m) {
     [self.view setNeedsLayout];
 }
 
-// Half-folded: upside-down portrait only (the right way up for the Duo held laptop-style).
-// Otherwise landscape or portrait; in portrait the companion goes below the stream.
+// Half-folded: either portrait, so the fold runs across. Otherwise any way round; in portrait the
+// companion goes below the stream. The lock button holds whichever way it is now.
+- (UIInterfaceOrientationMask)allowedOrientations {
+    if (_orientationLock != 0) return _orientationLock;
+    return _halfFolded ? (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown) : UIInterfaceOrientationMaskAll;
+}
+
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown);
+    return [self allowedOrientations];
+}
+
+- (void)toggleOrientationLock {
+    if (_orientationLock != 0) {
+        _orientationLock = 0;
+    } else {
+        UIInterfaceOrientation o = self.view.window.windowScene.interfaceOrientation;
+        if (o == UIInterfaceOrientationUnknown) return;
+        _orientationLock = (UIInterfaceOrientationMask)(1 << o);
+    }
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self updateLockButton];
+    [self applyLaptopOrientation];
+}
+
+- (void)updateLockButton {
+    BOOL locked = _orientationLock != 0;
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+    [_lockButton setImage:[UIImage systemImageNamed:(locked ? @"lock.rotation" : @"lock.rotation.open") withConfiguration:config] forState:UIControlStateNormal];
+    _lockButton.tintColor = locked ? [UIColor systemYellowColor] : [UIColor whiteColor];
+    _lockButton.alpha = locked ? 0.9 : 0.55;
+    _lockButton.accessibilityLabel = locked ? @"Unlock rotation" : @"Lock rotation";
 }
 
 - (void)applyLaptopOrientation {
@@ -836,9 +879,9 @@ static NSString *TabIcon(NSInteger m) {
     __weak typeof(self) weakSelf = self;
     [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
         typeof(self) strongSelf = weakSelf;
-        if (strongSelf == nil || !strongSelf->_halfFolded) return;
+        if (strongSelf == nil) return;
         UIInterfaceOrientation o = strongSelf.view.window.windowScene.interfaceOrientation;
-        if (o != UIInterfaceOrientationPortraitUpsideDown) {
+        if (o != UIInterfaceOrientationUnknown && ([strongSelf allowedOrientations] & (1 << o)) == 0) {
             [strongSelf applyLaptopOrientation];
         }
     }];
@@ -855,9 +898,7 @@ static NSString *TabIcon(NSInteger m) {
         }
         return;
     }
-    // Upside-down portrait is the right way up for the Duo held laptop-style; if iOS keeps refusing
-    // it, settle for plain portrait and turn the layout round ourselves (gHalf).
-    UIInterfaceOrientationMask mask = _halfFolded ? UIInterfaceOrientationMaskPortraitUpsideDown : (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown);
+    UIInterfaceOrientationMask mask = [self allowedOrientations];
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.navigationController setNeedsUpdateOfSupportedInterfaceOrientations];
     [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];

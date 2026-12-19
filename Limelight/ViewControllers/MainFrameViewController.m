@@ -575,16 +575,19 @@ static NSMutableSet* hostList;
 }
 
 - (void) sillMacClicked:(SillMac*)mac view:(UIView*)view {
-    BOOL canWake = [[SillHub shared] wakeAddress:mac.name] != nil;
+    BOOL canWake = [[SillHub shared] canWake:mac.name];
     if (!mac.online) {
         if (canWake) {
             [self sillWakeThenOpen:mac.name view:view];
             return;
         }
         UIAlertController* alert = [UIAlertController alertControllerWithTitle:mac.name
-                                                                        message:@"This Mac isn't on the network right now. It may be asleep: with its Wi-Fi (or Ethernet) address saved, this phone can wake it, as Screens does. Sill for Mac must be running, and the Mac on the same network as this phone."
+                                                                        message:@"This Mac isn't on the network right now. It may be asleep: this phone can wake it, as Screens does, with its Wi-Fi (or Ethernet) address saved, or through a wake helper (UpSnap) on its network. Sill for Mac must be running, and the Mac on the same network as this phone."
                                                                  preferredStyle:UIAlertControllerStyleAlert];
         if (mac.paired) {
+            [alert addAction:[UIAlertAction actionWithTitle:@"Use a Wake Helper" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+                [self sillChooseHelperDevice:mac.name then:^{ [self sillWakeThenOpen:mac.name view:view]; }];
+            }]];
             [alert addAction:[UIAlertAction actionWithTitle:@"Set Wake Address" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
                 [self sillEditWakeAddress:mac.name then:^{ [self sillWakeThenOpen:mac.name view:view]; }];
             }]];
@@ -609,14 +612,18 @@ static NSMutableSet* hostList;
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
 
-/// Wakes a sleeping Mac and opens it once it's on the network (up to 30 s).
+/// Wakes a sleeping Mac and opens it once it's on the network (up to 30 s, 45 s through a helper).
 - (void) sillWakeThenOpen:(NSString*)name view:(UIView*)view {
     [[SillHub shared] wake:name];
+    BOOL helper = [[SillHub shared] helperDeviceName:name] != nil && [SillWakeHelper shared].signedIn;
     [self showLoadingFrame:^{
-        [[SillHub shared] waitOnline:name seconds:30 completion:^(BOOL online) {
+        [[SillHub shared] waitOnline:name seconds:(helper ? 45 : 30) completion:^(BOOL online) {
             [self hideLoadingFrame:^{
                 if (!online) {
-                    [self presentSillAlert:name message:@"The Mac didn't wake. Check its wake address, that \"Wake for network access\" is on in its Energy settings, and that this phone is on the same network."];
+                    NSString* why = helper
+                        ? @"The Mac didn't come up here. The wake helper was asked to wake it: if this phone isn't on the Mac's network, the Mac may be awake but out of this phone's reach. Otherwise check the helper's device for it, and that \"Wake for network access\" is on in its Energy settings."
+                        : @"The Mac didn't wake. Check its wake address, that \"Wake for network access\" is on in its Energy settings, and that this phone is on the same network.";
+                    [self presentSillAlert:name message:why];
                     return;
                 }
                 for (SillMac* m in [SillHub shared].macs) {
@@ -649,6 +656,92 @@ static NSMutableSet* hostList;
         if (then && text.length > 0) then();
     }]];
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+/// Signs in to a wake helper (UpSnap); `then` runs once signed in.
+- (void) sillHelperSignIn:(void (^)(void))then {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Wake Helper"
+                                                                    message:@"An UpSnap server on the Mac's home network wakes it for this phone, from anywhere it can reach the server (over Tailscale, say). Sign in with an UpSnap user: best one only allowed to wake your Macs. The password is kept in the Keychain."
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"https://upsnap.example.ts.net";
+        field.text = [SillWakeHelper shared].url;
+        field.keyboardType = UIKeyboardTypeURL;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"User (email)";
+        field.text = [SillWakeHelper shared].user;
+        field.keyboardType = UIKeyboardTypeEmailAddress;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.textContentType = UITextContentTypeUsername;
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"Password";
+        field.secureTextEntry = YES;
+        field.textContentType = UITextContentTypePassword;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Sign In" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        NSString* url = alert.textFields[0].text ?: @"";
+        NSString* user = alert.textFields[1].text ?: @"";
+        NSString* password = alert.textFields[2].text ?: @"";
+        [self showLoadingFrame:^{
+            [[SillWakeHelper shared] signInWithUrl:url user:user password:password completion:^(NSString* error) {
+                [self hideLoadingFrame:^{
+                    if (error != nil) {
+                        [self presentSillAlert:@"Couldn't sign in" message:error];
+                    } else if (then) {
+                        then();
+                    }
+                }];
+            }];
+        }];
+    }]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+/// Picks the wake helper's device for this Mac (signing in first if need be); `then` runs once one is chosen.
+- (void) sillChooseHelperDevice:(NSString*)name then:(void (^)(void))then {
+    if (![SillWakeHelper shared].signedIn) {
+        [self sillHelperSignIn:^{ [self sillChooseHelperDevice:name then:then]; }];
+        return;
+    }
+    [self showLoadingFrame:^{
+        [[SillWakeHelper shared] devices:^(NSArray<SillWakeHelperDevice*>* devices, NSString* error) {
+            [self hideLoadingFrame:^{
+                NSString* current = [[SillHub shared] helperDeviceName:name];
+                NSString* message = error != nil
+                    ? [NSString stringWithFormat:@"Couldn't list the helper's devices: %@", error]
+                    : (devices.count == 0
+                       ? @"The helper shows this user no devices. Add the Mac in UpSnap (its address on that network), or let this user see it."
+                       : [NSString stringWithFormat:@"Which of %@'s devices is %@?", [NSURL URLWithString:[SillWakeHelper shared].url].host ?: @"the helper", name]);
+                UIAlertController* sheet = [UIAlertController alertControllerWithTitle:@"Wake Helper" message:message preferredStyle:UIAlertControllerStyleAlert];
+                for (SillWakeHelperDevice* d in devices) {
+                    NSString* title = [d.name isEqualToString:current] ? [NSString stringWithFormat:@"✓ %@", d.name] : d.name;
+                    [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+                        [[SillHub shared] setHelperDevice:d for:name];
+                        if (then) then();
+                    }]];
+                }
+                if (current != nil) {
+                    [sheet addAction:[UIAlertAction actionWithTitle:@"Don't Use the Helper for This Mac" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+                        [[SillHub shared] setHelperDevice:nil for:name];
+                    }]];
+                }
+                [sheet addAction:[UIAlertAction actionWithTitle:@"Sign In as Someone Else" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+                    [self sillHelperSignIn:^{ [self sillChooseHelperDevice:name then:then]; }];
+                }]];
+                [sheet addAction:[UIAlertAction actionWithTitle:@"Sign Out of the Helper" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+                    [[SillWakeHelper shared] signOut];
+                }]];
+                [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+                [[self activeViewController] presentViewController:sheet animated:YES completion:nil];
+            }];
+        }];
+    }];
 }
 
 - (void) sillAskToPair:(NSString*)name {
@@ -725,13 +818,18 @@ static NSMutableSet* hostList;
         }]];
     }
     if (mac.paired) {
-        if (!mac.online && [[SillHub shared] wakeAddress:mac.name] != nil) {
+        if (!mac.online && [[SillHub shared] canWake:mac.name]) {
             [sheet addAction:[UIAlertAction actionWithTitle:@"Wake" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
                 [self sillWakeThenOpen:mac.name view:view];
             }]];
         }
         [sheet addAction:[UIAlertAction actionWithTitle:@"Wake Address…" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
             [self sillEditWakeAddress:mac.name then:nil];
+        }]];
+        NSString* helperDevice = [[SillHub shared] helperDeviceName:mac.name];
+        NSString* helperTitle = helperDevice != nil ? [NSString stringWithFormat:@"Wake Helper (%@)…", helperDevice] : @"Wake Helper…";
+        [sheet addAction:[UIAlertAction actionWithTitle:helperTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            [self sillChooseHelperDevice:mac.name then:nil];
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"Forget This Mac" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
             [[SillHub shared] forget:mac.name];
@@ -1117,12 +1215,22 @@ static NSMutableSet* hostList;
     [self adjustScrollViewForSafeArea:self->hostScrollView];
 }
 
+// Below the bar: the whole height on iOS (a grid that scrolls down), the top half on tvOS (one row)
+- (CGRect)hostListFrame {
+    CGFloat top = self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height;
+#if TARGET_OS_TV
+    return CGRectMake(0, top, self.view.frame.size.width, self.view.frame.size.height / 2);
+#else
+    return CGRectMake(0, top, self.view.frame.size.width, MAX(0, self.view.frame.size.height - top));
+#endif
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
 
     // Our view can change size (like when an iPhone Duo is folded or unfolded),
     // so keep the host list sized to it and lay the hosts out again if it changes.
-    CGRect hostFrame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
+    CGRect hostFrame = [self hostListFrame];
     if (hostScrollView != nil && !CGSizeEqualToSize(hostScrollView.frame.size, hostFrame.size)) {
         hostScrollView.frame = hostFrame;
         [self updateHosts];
@@ -1222,7 +1330,7 @@ static NSMutableSet* hostList;
     _boxArtCache = [[NSCache alloc] init];
         
     hostScrollView = [[ComputerScrollView alloc] init];
-    hostScrollView.frame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
+    hostScrollView.frame = [self hostListFrame];
     [hostScrollView setShowsHorizontalScrollIndicator:NO];
     hostScrollView.delaysContentTouches = NO;
     
@@ -1470,6 +1578,68 @@ static NSMutableSet* hostList;
 #endif
 }
 
+#if !TARGET_OS_TV
+// The hosts in rows that wrap to the screen's width, under a heading each: Macs with Sill, then
+// Moonlight hosts (and Add Host). The list scrolls down only when the rows don't fit.
+- (void)updateHosts {
+    Log(LOG_I, @"Updating hosts...");
+    [[hostScrollView subviews] makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    NSMutableArray<UIComputerView*>* sill = [NSMutableArray array];
+    NSMutableArray<UIComputerView*>* moonlight = [NSMutableArray array];
+    for (SillMac* mac in [SillHub shared].macs) {
+        [sill addObject:[[UIComputerView alloc] initWithSillMac:mac andCallback:self]];
+    }
+    @synchronized (hostList) {
+        NSArray* sortedHostList = [[hostList allObjects] sortedArrayUsingSelector:@selector(compareName:)];
+        for (TemporaryHost* comp in sortedHostList) {
+            [moonlight addObject:[[UIComputerView alloc] initWithComputer:comp andCallback:self]];
+            // Start jobs to decode the box art in advance
+            for (TemporaryApp* app in comp.appList) {
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                    [self updateBoxArtCacheForApp:app];
+                });
+            }
+        }
+    }
+    [moonlight addObject:[[UIComputerView alloc] initForAddWithCallback:self]];
+
+    // Create or delete host shortcuts as needed
+    [self updateHostShortcuts];
+    // Update the title in case we now have a PC
+    [self updateTitle];
+
+    hostScrollView.alwaysBounceVertical = YES;
+    hostScrollView.alwaysBounceHorizontal = NO;
+    CGFloat width = hostScrollView.bounds.size.width - hostScrollView.contentInset.left - hostScrollView.contentInset.right;
+    CGFloat margin = 12 + MAX(self.view.safeAreaInsets.left, self.view.safeAreaInsets.right) - hostScrollView.contentInset.left;
+    margin = MAX(12, margin);
+    CGFloat usable = MAX(1, width - 2 * margin);
+    NSInteger columns = MAX(1, (NSInteger)floor(usable / 118));
+    CGFloat cell = usable / columns;
+    __block CGFloat y = 10;
+    void (^section)(NSString*, NSArray<UIComputerView*>*) = ^(NSString* title, NSArray<UIComputerView*>* views) {
+        if (views.count == 0) return;
+        UILabel* heading = [[UILabel alloc] initWithFrame:CGRectMake(margin, y, usable, 20)];
+        heading.text = title.uppercaseString;
+        heading.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        heading.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+        [self->hostScrollView addSubview:heading];
+        y += 28;
+        CGFloat rowHeight = 0;
+        for (UIComputerView* v in views) rowHeight = MAX(rowHeight, v.frame.size.height);
+        rowHeight += 16;
+        for (NSUInteger i = 0; i < views.count; i++) {
+            NSUInteger column = i % columns, row = i / columns;
+            views[i].center = CGPointMake(margin + cell * (column + 0.5), y + row * rowHeight + rowHeight / 2);
+            [self->hostScrollView addSubview:views[i]];
+        }
+        y += ((views.count + columns - 1) / columns) * rowHeight + 10;
+    };
+    section(@"Macs with Sill", sill);
+    section(@"Moonlight hosts", moonlight);
+    [hostScrollView setContentSize:CGSizeMake(width, y)];
+}
+#else
 - (void)updateHosts {
     Log(LOG_I, @"Updating hosts...");
     [[hostScrollView subviews] makeObjectsPerformSelector:@selector(removeFromSuperview)];
@@ -1515,6 +1685,7 @@ static NSMutableSet* hostList;
     [hostScrollView addSubview:addComp];
     [hostScrollView setContentSize:CGSizeMake(prevEdge + addComp.frame.size.width, hostScrollView.frame.size.height)];
 }
+#endif
 
 - (float) getCompViewX:(UIComputerView*)comp addComp:(UIComputerView*)addComp prevEdge:(float)prevEdge {
     float padding;
@@ -1667,6 +1838,11 @@ static NSMutableSet* hostList;
 #if !TARGET_OS_TV
 - (BOOL)shouldAutorotate {
     return YES;
+}
+
+// Any way round, so a phone held upright (or a Duo half-folded) gets a full screen of hosts
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskAll;
 }
 #endif
 

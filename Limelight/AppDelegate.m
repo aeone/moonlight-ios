@@ -29,7 +29,8 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
 
 #if !TARGET_OS_TV
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
-    return self.allowPortrait ? UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskLandscape;
+    // Each screen says which way it turns (SWRevealViewController asks the screen on top)
+    return UIInterfaceOrientationMaskAll;
 }
 #endif
 

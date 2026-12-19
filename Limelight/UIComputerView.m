@@ -42,7 +42,8 @@ static const int LABEL_DY = 20;
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
         self.frame = CGRectMake(0, 0, 200, 200);
     } else {
-        self.frame = CGRectMake(0, 0, 100, 100);
+        // Smaller on a phone, so the host list fits rows of them
+        self.frame = CGRectMake(0, 0, 76, 76);
     }
 #endif
     
@@ -58,6 +59,11 @@ static const int LABEL_DY = 20;
     
     _hostLabel = [[UILabel alloc] init];
     _hostLabel.textColor = [UIColor whiteColor];
+#if !TARGET_OS_TV
+    _hostLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    _hostLabel.textAlignment = NSTextAlignmentCenter;
+    _hostLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+#endif
     
     _hostOverlay = [[UIImageView alloc] initWithFrame:CGRectMake(self.frame.size.width / 3, _hostIcon.frame.size.height / 4, _hostIcon.frame.size.width / 3, self.frame.size.height / 3)];
     _hostSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
@@ -110,7 +116,11 @@ static const int LABEL_DY = 20;
     
     [self addTarget:self action:@selector(addClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
     
+#if TARGET_OS_TV
     [_hostLabel setText:@"Add Host Manually"];
+#else
+    [_hostLabel setText:@"Add Host"];
+#endif
     [_hostLabel sizeToFit];
     
     [_hostOverlay setImage:[UIImage imageNamed:@"AddOverlayIcon"]];
@@ -156,7 +166,8 @@ static const int LABEL_DY = 20;
     [self addInteraction:rightClickInteraction];
     [self addTarget:self action:@selector(sillClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
 
-    [_hostLabel setText:[NSString stringWithFormat:@"%@ (Sill)", mac.name]];
+    // Listed under "Macs with Sill", so the name alone
+    [_hostLabel setText:mac.name];
     [_hostLabel sizeToFit];
     if (!mac.online) {
         [_hostOverlay setImage:[UIImage imageNamed:@"ErrorOverlayIcon"]];
@@ -188,6 +199,13 @@ static const int LABEL_DY = 20;
     float width = 0;
     float height;
     
+#if !TARGET_OS_TV
+    // A long name is cut short rather than pushing its neighbours apart
+    CGFloat maxLabel = 108;
+    if (_hostLabel.frame.size.width > maxLabel) {
+        _hostLabel.frame = CGRectMake(_hostLabel.frame.origin.x, _hostLabel.frame.origin.y, maxLabel, _hostLabel.frame.size.height);
+    }
+#endif
     float iconX = _hostIcon.frame.origin.x + _hostIcon.frame.size.width / 2;
     _hostLabel.center = CGPointMake(iconX, _hostIcon.frame.origin.y + _hostIcon.frame.size.height + LABEL_DY);
     
