@@ -73,6 +73,10 @@ struct SillSavedMac: Codable {
     var bonjourName: String     // the Bonjour name it was paired under
     var fingerprint: String     // base64url SHA-256 of the Mac's key (the pin)
     var recognitionKey: String? // base64url; resolves the TXT `r` tag
+    /// For waking it (Wake on LAN): the hardware address of its network port ("aa:bb:cc:dd:ee:ff"), typed in by
+    /// the person (Sill doesn't advertise it and iOS can't look it up), and its last IPv4 address on the LAN.
+    var wakeAddress: String?
+    var lastIP: String?
 }
 
 enum SillSavedMacs {
@@ -226,6 +230,54 @@ enum SillSavedMacs {
             list.append(SillMac(name: mac.bonjourName, paired: true, online: false, door: ""))
         }
         return list
+    }
+
+    // MARK: Waking a sleeping Mac (Wake on LAN)
+
+    /// The wake address saved for this Mac, or nil.
+    @objc public func wakeAddress(_ name: String) -> String? { savedMac(forBonjourName: name)?.wakeAddress }
+
+    /// Saves (or clears, with "") the Mac's hardware address; false when it isn't one.
+    @objc public func setWakeAddress(_ text: String, for name: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard trimmed.isEmpty || SillWake.bytes(trimmed) != nil else { return false }
+        updateSaved(name) { $0.wakeAddress = trimmed.isEmpty ? nil : SillWake.normalised(trimmed) }
+        return true
+    }
+
+    /// The LAN address a session reached the Mac at, kept for the next wake.
+    func remember(ip: String, for name: String) {
+        DispatchQueue.main.async { self.updateSaved(name) { $0.lastIP = ip } }
+    }
+
+    private func updateSaved(_ name: String, _ change: (inout SillSavedMac) -> Void) {
+        guard let mac = savedMac(forBonjourName: name), let i = saved.firstIndex(where: { $0.macID == mac.macID }) else { return }
+        change(&saved[i])
+        SillSavedMacs.save(saved)
+    }
+
+    /// Sends the Mac's magic packet (three times, a second apart); false with no wake address.
+    @objc @discardableResult public func wake(_ name: String) -> Bool {
+        guard let mac = savedMac(forBonjourName: name), let address = mac.wakeAddress, let bytes = SillWake.bytes(address) else { return false }
+        let ip = mac.lastIP
+        DispatchQueue.global(qos: .userInitiated).async {
+            for i in 0..<3 {
+                if i > 0 { Thread.sleep(forTimeInterval: 1) }
+                SillWake.send(bytes, lastIP: ip)
+            }
+        }
+        return true
+    }
+
+    /// Waits on the main queue until the Mac is on the network (true) or `seconds` pass (false).
+    @objc public func waitOnline(_ name: String, seconds: Double, completion: @escaping (Bool) -> Void) {
+        let deadline = Date().addingTimeInterval(seconds)
+        func look() {
+            if found[name] != nil { completion(true); return }
+            if Date() >= deadline { completion(false); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look() }
+        }
+        look()
     }
 
     @objc public func forget(_ name: String) {
@@ -483,6 +535,63 @@ enum SillSavedMacs {
         case -9838: return "The Mac doesn't speak this Sill protocol."
         case -9836: return "The Mac's door isn't TLS."
         default: return "Connection failed: \(error)"
+        }
+    }
+}
+
+// MARK: - Wake on LAN
+
+/// A magic packet (6 bytes of 0xFF, then the hardware address 16 times) sent over UDP to the Mac's last LAN address
+/// (its Wi-Fi keeps answering for it while it sleeps, with Wake for network access on), that address's /24 broadcast
+/// and the network's broadcast, on ports 9 and 7. Broadcasts may need an entitlement iOS hasn't given this app; they
+/// fail quietly then, and the unicast still goes.
+enum SillWake {
+    static func bytes(_ text: String) -> [UInt8]? {
+        let parts = text.split(whereSeparator: { $0 == ":" || $0 == "-" })
+        let hex: [Substring]
+        if parts.count == 6 { hex = parts }
+        else if parts.count == 1, text.count == 12 {
+            hex = stride(from: 0, to: 12, by: 2).map { i in
+                let a = text.index(text.startIndex, offsetBy: i)
+                return text[a..<text.index(a, offsetBy: 2)]
+            }
+        } else { return nil }
+        let out = hex.compactMap { $0.count <= 2 ? UInt8($0, radix: 16) : nil }
+        return out.count == 6 ? out : nil
+    }
+
+    static func normalised(_ text: String) -> String {
+        (bytes(text) ?? []).map { String(format: "%02x", $0) }.joined(separator: ":")
+    }
+
+    static func send(_ mac: [UInt8], lastIP: String?) {
+        let packet = [UInt8](repeating: 0xFF, count: 6) + Array([[UInt8]](repeating: mac, count: 16).joined())
+        var targets = ["255.255.255.255"]
+        if let ip = lastIP {
+            targets.insert(ip, at: 0)
+            let quad = ip.split(separator: ".")
+            if quad.count == 4 { targets.insert(quad[0..<3].joined(separator: ".") + ".255", at: 1) }
+        }
+        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, socklen_t(MemoryLayout<Int32>.size))
+        for target in targets {
+            for port: UInt16 in [9, 7] {
+                var addr = sockaddr_in()
+                addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                addr.sin_family = sa_family_t(AF_INET)
+                addr.sin_port = port.bigEndian
+                guard inet_pton(AF_INET, target, &addr.sin_addr) == 1 else { continue }
+                _ = packet.withUnsafeBytes { buf in
+                    withUnsafePointer(to: &addr) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                            sendto(fd, buf.baseAddress, buf.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                        }
+                    }
+                }
+            }
         }
     }
 }

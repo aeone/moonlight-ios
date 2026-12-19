@@ -228,6 +228,10 @@ import StreamProtocol
         switch state {
         case .ready:
             guard let c = connection else { return }
+            if case .hostPort(.ipv4(let v4), _)? = c.currentPath?.remoteEndpoint {
+                let ip = "\(v4)".split(separator: "%").first.map(String.init) ?? ""
+                if ip.hasPrefix("192.168.") || ip.hasPrefix("10.") || ip.hasPrefix("172.") { SillHub.shared.remember(ip: ip, for: name) }
+            }
             lastBytesAt = Date()
             if viewport == nil {
                 let b = UIScreen.main.bounds.size

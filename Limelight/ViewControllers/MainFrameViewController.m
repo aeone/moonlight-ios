@@ -575,10 +575,26 @@ static NSMutableSet* hostList;
 }
 
 - (void) sillMacClicked:(SillMac*)mac view:(UIView*)view {
+    BOOL canWake = [[SillHub shared] wakeAddress:mac.name] != nil;
     if (!mac.online) {
-        [self presentSillAlert:mac.name message:@"This Mac isn't on the network right now. Sill for Mac must be running, and the Mac on the same network as this phone."];
+        if (canWake) {
+            [self sillWakeThenOpen:mac.name view:view];
+            return;
+        }
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:mac.name
+                                                                        message:@"This Mac isn't on the network right now. It may be asleep: with its Wi-Fi (or Ethernet) address saved, this phone can wake it, as Screens does. Sill for Mac must be running, and the Mac on the same network as this phone."
+                                                                 preferredStyle:UIAlertControllerStyleAlert];
+        if (mac.paired) {
+            [alert addAction:[UIAlertAction actionWithTitle:@"Set Wake Address" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+                [self sillEditWakeAddress:mac.name then:^{ [self sillWakeThenOpen:mac.name view:view]; }];
+            }]];
+        }
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [[self activeViewController] presentViewController:alert animated:YES completion:nil];
         return;
     }
+    // Listed is not always awake (its Wi-Fi may still answer for it): a wake costs nothing
+    if (canWake) [[SillHub shared] wake:mac.name];
     if (mac.paired || [mac.door isEqualToString:@"open"] || [mac.door isEqualToString:@"plain"]) {
         [self sillStream:mac.name];
         return;
@@ -589,6 +605,48 @@ static NSMutableSet* hostList;
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Pair" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
         [self sillAskToPair:mac.name];
+    }]];
+    [[self activeViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+/// Wakes a sleeping Mac and opens it once it's on the network (up to 30 s).
+- (void) sillWakeThenOpen:(NSString*)name view:(UIView*)view {
+    [[SillHub shared] wake:name];
+    [self showLoadingFrame:^{
+        [[SillHub shared] waitOnline:name seconds:30 completion:^(BOOL online) {
+            [self hideLoadingFrame:^{
+                if (!online) {
+                    [self presentSillAlert:name message:@"The Mac didn't wake. Check its wake address, that \"Wake for network access\" is on in its Energy settings, and that this phone is on the same network."];
+                    return;
+                }
+                for (SillMac* m in [SillHub shared].macs) {
+                    if ([m.name isEqualToString:name] && m.online) { [self sillMacClicked:m view:view]; return; }
+                }
+            }];
+        }];
+    }];
+}
+
+/// Asks for the Mac's hardware address (Wake on LAN); `then` runs once a valid one is saved.
+- (void) sillEditWakeAddress:(NSString*)name then:(void (^)(void))then {
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Wake Address"
+                                                                    message:@"The Mac's Wi-Fi (or Ethernet) hardware address, as System Settings › Wi-Fi › Details shows it (with a private Wi-Fi address, the one for this network). Leave it empty to stop waking this Mac."
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"aa:bb:cc:dd:ee:ff";
+        field.text = [[SillHub shared] wakeAddress:name];
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.keyboardType = UIKeyboardTypeASCIICapable;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        NSString* text = alert.textFields.firstObject.text ?: @"";
+        if (![[SillHub shared] setWakeAddress:text for:name]) {
+            [self presentSillAlert:@"Not an address" message:@"Type six pairs of hex digits, such as 02:ea:9f:76:54:4b."];
+            return;
+        }
+        if (then && text.length > 0) then();
     }]];
     [[self activeViewController] presentViewController:alert animated:YES completion:nil];
 }
@@ -667,6 +725,14 @@ static NSMutableSet* hostList;
         }]];
     }
     if (mac.paired) {
+        if (!mac.online && [[SillHub shared] wakeAddress:mac.name] != nil) {
+            [sheet addAction:[UIAlertAction actionWithTitle:@"Wake" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+                [self sillWakeThenOpen:mac.name view:view];
+            }]];
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Wake Address…" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            [self sillEditWakeAddress:mac.name then:nil];
+        }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"Forget This Mac" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
             [[SillHub shared] forget:mac.name];
         }]];
