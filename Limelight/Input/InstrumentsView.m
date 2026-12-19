@@ -6,6 +6,7 @@
 #import "Controller.h"
 #import "Limelight.h"
 #import "SillInputHook.h"
+#import "Moonlight-Swift.h"
 @import WebKit;
 
 
@@ -50,6 +51,11 @@
                    @"m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';";
     [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
     [cfg.userContentController addScriptMessageHandler:self name:@"bridge"];
+    if (port == HostHelper.port) {
+        // The PC helper's pages: their actions carry the shared key
+        NSString *keyJS = [[HostHelper shared] pageScript];
+        if (keyJS.length) [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:keyJS injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    }
     _web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:cfg];
     _web.scrollView.pinchGestureRecognizer.enabled = NO;
     _web.navigationDelegate = self;

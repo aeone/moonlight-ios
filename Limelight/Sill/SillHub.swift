@@ -788,3 +788,123 @@ enum SillWake {
         SecItemAdd(add as CFDictionary, nil)
     }
 }
+
+// MARK: - The PC helper (Freyia's wow_helper.py, port 8744)
+
+/// One installed Steam game the PC's helper lists.
+@objc public final class HostHelperGame: NSObject {
+    @objc public let id: Int
+    @objc public let name: String
+    init(id: Int, name: String) { self.id = id; self.name = name }
+}
+
+/// The helper on a Windows host (port 8744: the WoW companion, the System tab, the Star Citizen
+/// grid and Steam games). Reading needs nothing; actions need the shared key (1Password item
+/// "Freyia helper key"), kept in the Keychain once entered.
+@objc public final class HostHelper: NSObject {
+    @objc public static let shared = HostHelper()
+    @objc public static let port = 8744
+    private static let service = "Moonlight Fork PC Helper"
+
+    /// The stream host's address without a port ("10.0.0.5:47989" -> "10.0.0.5"), bracketed if IPv6.
+    @objc public static func base(_ address: String) -> URL? {
+        var host = address
+        if host.split(separator: ":").count == 2 { host = String(host.split(separator: ":")[0]) }
+        if host.contains(":") && !host.hasPrefix("[") { host = "[\(host)]" }
+        return URL(string: "http://\(host):\(port)")
+    }
+
+    private lazy var session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 4
+        c.timeoutIntervalForResource = 8
+        return URLSession(configuration: c)
+    }()
+
+    /// The host's installed Steam games, most recently played first; nil (on the main queue) when
+    /// the host has no helper or no Steam.
+    @objc public func games(address: String, completion: @escaping ([HostHelperGame]?) -> Void) {
+        guard let url = Self.base(address)?.appendingPathComponent("steam/games") else { completion(nil); return }
+        session.dataTask(with: url) { data, response, _ in
+            var out: [HostHelperGame]?
+            if (response as? HTTPURLResponse)?.statusCode == 200, let data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let list = json["games"] as? [[String: Any]] {
+                out = list.compactMap { g in
+                    guard let id = g["id"] as? Int, let name = g["name"] as? String else { return nil }
+                    return HostHelperGame(id: id, name: name)
+                }
+            }
+            DispatchQueue.main.async { completion(out) }
+        }.resume()
+    }
+
+    @objc public func coverURL(address: String, game: Int) -> URL? {
+        Self.base(address)?.appendingPathComponent("steam/cover/\(game).jpg")
+    }
+
+    private let covers = NSCache<NSURL, UIImage>()
+
+    /// A game's cover, from memory or the helper; nil when it has none.
+    @objc public func cover(address: String, game: Int, completion: @escaping (UIImage?) -> Void) {
+        guard let url = coverURL(address: address, game: game) else { completion(nil); return }
+        if let hit = covers.object(forKey: url as NSURL) { completion(hit); return }
+        session.dataTask(with: url) { [weak self] data, response, _ in
+            var image: UIImage?
+            if (response as? HTTPURLResponse)?.statusCode == 200, let data { image = UIImage(data: data) }
+            if let image { self?.covers.setObject(image, forKey: url as NSURL) }
+            DispatchQueue.main.async { completion(image) }
+        }.resume()
+    }
+
+    /// Starts a game in Big Picture. `completion` (main queue): 200 when started, 401 when the key is
+    /// missing or wrong, 0 when the helper didn't answer, else the helper's status.
+    @objc public func launch(address: String, game: Int, completion: @escaping (Int) -> Void) {
+        post(address: address, path: "steam/launch", body: ["id": game], completion: completion)
+    }
+
+    private func post(address: String, path: String, body: [String: Any], completion: @escaping (Int) -> Void) {
+        guard let url = Self.base(address)?.appendingPathComponent(path) else { completion(0); return }
+        var r = URLRequest(url: url)
+        r.httpMethod = "POST"
+        r.setValue("1", forHTTPHeaderField: "X-Sys")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let key { r.setValue(key, forHTTPHeaderField: "X-Helper-Key") }
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        session.dataTask(with: r) { data, response, _ in
+            var status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 200, let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               json["ok"] as? Bool == false { status = 500 }
+            DispatchQueue.main.async { completion(status) }
+        }.resume()
+    }
+
+    // MARK: The key (one for every helper)
+
+    @objc public var key: String? {
+        get {
+            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+                                    kSecAttrAccount as String: "key", kSecReturnData as String: true]
+            var item: CFTypeRef?
+            guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+        set {
+            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+                                    kSecAttrAccount as String: "key"]
+            SecItemDelete(q as CFDictionary)
+            let v = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !v.isEmpty else { return }
+            var add = q
+            add[kSecValueData as String] = Data(v.utf8)
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    /// For the helper's own pages in the app: sets window.HELPER_KEY so their actions carry it.
+    @objc public func pageScript() -> String {
+        guard let key, key.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return "" }
+        return "window.HELPER_KEY='\(key)';"
+    }
+}

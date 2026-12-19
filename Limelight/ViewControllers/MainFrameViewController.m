@@ -59,6 +59,9 @@
     UIEdgeInsets _listInset;
     FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
+    // The chosen host's Steam games, from its PC helper (port 8744), shown after its apps
+    NSArray<HostHelperGame*>* _steamGames;
+    NSString* _steamAddress;
     NSCache* _boxArtCache;
     bool _background;
     BOOL _largeAppTiles;
@@ -305,6 +308,8 @@ static NSMutableSet* hostList;
     
     [_appManager stopRetrieving];
     _showHiddenApps = NO;
+    _steamGames = nil;
+    _steamAddress = nil;
     _selectedHost = nil;
     _sortedAppList = nil;
     
@@ -354,6 +359,7 @@ static NSMutableSet* hostList;
     [self updateTitle];
     [self enableUpButton];
 #if !TARGET_OS_TV
+    if (![host.activeAddress isEqualToString:_steamAddress]) { _steamGames = nil; _steamAddress = nil; }
     [self applyHostListLayout];
     [self updateHosts];   // marks the chosen host
 #endif
@@ -1337,6 +1343,10 @@ static const CGFloat kHostRowHeight = 128;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+#if !TARGET_OS_TV
+    [self.collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"SteamCell"];
+    [self.collectionView registerClass:[UICollectionReusableView class] forSupplementaryViewOfKind:UICollectionElementKindSectionHeader withReuseIdentifier:@"SteamHead"];
+#endif
         
 #if !TARGET_OS_TV
     // Set the side bar button action. When it's tapped, it'll show the sidebar.
@@ -1860,11 +1870,136 @@ static const CGFloat kHostRowHeight = 128;
     [hostScrollView removeFromSuperview];
 #else
     [self applyHostListLayout];
+    [self loadSteamGamesForHost:host];
 #endif
     [self.collectionView reloadData];
 }
 
+#if !TARGET_OS_TV
+// Steam games come from the host's PC helper, which also launches them (in Big Picture); the stream
+// is then Apollo's own "Steam Big Picture" app, so Moonlight's controls work as usual.
+- (void)loadSteamGamesForHost:(TemporaryHost*)host {
+    NSString* address = host.activeAddress;
+    if (address.length == 0 || [address isEqualToString:_steamAddress]) return;
+    _steamAddress = address;
+    _steamGames = nil;
+    [[HostHelper shared] gamesWithAddress:address completion:^(NSArray<HostHelperGame*>* games) {
+        if (self->_selectedHost != host || ![address isEqualToString:self->_steamAddress]) return;
+        Log(LOG_I, @"PC helper at %@: %lu Steam games", address, (unsigned long)games.count);
+        self->_steamGames = games;
+        [self.collectionView reloadData];
+    }];
+}
+
+- (UICollectionViewCell *)steamCell:(UICollectionView *)collectionView at:(NSIndexPath *)indexPath {
+    UICollectionViewCell* cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"SteamCell" forIndexPath:indexPath];
+    HostHelperGame* game = _steamGames[indexPath.row];
+    for (UIView* v in cell.contentView.subviews.copy) [v removeFromSuperview];
+    cell.contentView.backgroundColor = [UIColor colorWithWhite:0.16 alpha:1];
+    cell.contentView.layer.cornerRadius = 6;
+    cell.contentView.clipsToBounds = YES;
+    UILabel* name = [[UILabel alloc] initWithFrame:CGRectInset(cell.contentView.bounds, 6, 6)];
+    name.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    name.text = game.name;
+    name.numberOfLines = 0;
+    name.textAlignment = NSTextAlignmentCenter;
+    name.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+    name.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [cell.contentView addSubview:name];
+    UIImageView* cover = [[UIImageView alloc] initWithFrame:cell.contentView.bounds];
+    cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    cover.contentMode = UIViewContentModeScaleAspectFill;
+    cover.tag = game.id;
+    [cell.contentView addSubview:cover];
+    cell.accessibilityLabel = game.name;
+    [[HostHelper shared] coverWithAddress:_steamAddress game:game.id completion:^(UIImage* image) {
+        if (cover.tag == game.id) cover.image = image;   // the cell may hold another game by now
+    }];
+    return cell;
+}
+
+- (UICollectionReusableView *)collectionView:(UICollectionView *)collectionView viewForSupplementaryElementOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath {
+    UICollectionReusableView* head = [collectionView dequeueReusableSupplementaryViewOfKind:kind withReuseIdentifier:@"SteamHead" forIndexPath:indexPath];
+    UILabel* label = [head viewWithTag:1];
+    if (label == nil) {
+        label = [[UILabel alloc] initWithFrame:CGRectInset(head.bounds, 4, 0)];
+        label.tag = 1;
+        label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        label.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+        [head addSubview:label];
+    }
+    label.text = indexPath.section == 1 ? @"STEAM · OPENS IN BIG PICTURE" : @"";
+    return head;
+}
+
+- (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)layout referenceSizeForHeaderInSection:(NSInteger)section {
+    return section == 1 ? CGSizeMake(collectionView.bounds.size.width, 40) : CGSizeZero;
+}
+
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 1 && indexPath.row < (NSInteger)_steamGames.count) {
+        [self steamGameClicked:_steamGames[indexPath.row]];
+    }
+}
+
+- (void)steamGameClicked:(HostHelperGame*)game {
+    TemporaryHost* host = _selectedHost;
+    NSString* address = _steamAddress;
+    if (host == nil || address == nil) return;
+    Log(LOG_I, @"Steam game %@ (%ld) on %@", game.name, (long)game.id, host.name);
+    [[HostHelper shared] launchWithAddress:address game:game.id completion:^(NSInteger status) {
+        if (status == 401) { [self askHelperKeyThen:^{ [self steamGameClicked:game]; }]; return; }
+        if (status != 200) {
+            UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Couldn't Start the Game"
+                message:status == 0 ? [NSString stringWithFormat:@"%@'s helper didn't answer.", host.name]
+                                    : [NSString stringWithFormat:@"%@'s helper said no (%ld).", host.name, (long)status]
+                preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+            [[self activeViewController] presentViewController:a animated:YES completion:nil];
+            return;
+        }
+        if (self->_selectedHost != host) return;
+        // Stream what's already running, else Apollo's Big Picture app, else the Desktop
+        TemporaryApp* app = [self findRunningApp:host];
+        for (NSString* want in @[@"big picture", @"desktop"]) {
+            if (app != nil) break;
+            for (TemporaryApp* a in host.appList) {
+                if ([a.name.lowercaseString containsString:want]) { app = a; break; }
+            }
+        }
+        if (app == nil) return;
+        [self->_appManager stopRetrieving];
+        [self prepareToStreamApp:app];
+        [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+    }];
+}
+
+// The helper's shared key, once (1Password item "Freyia helper key"); kept in the Keychain.
+- (void)askHelperKeyThen:(void (^)(void))then {
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Helper Key"
+        message:@"The PC's helper needs its key to start games. Paste it from 1Password (\"Freyia helper key\")."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField* f) {
+        f.secureTextEntry = YES;
+        f.placeholder = @"Key";
+        f.textContentType = UITextContentTypePassword;
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction* x) {
+        NSString* key = a.textFields.firstObject.text;
+        if (key.length == 0) return;
+        [HostHelper shared].key = key;
+        then();
+    }]];
+    [[self activeViewController] presentViewController:a animated:YES completion:nil];
+}
+#endif
+
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+#if !TARGET_OS_TV
+    if (indexPath.section == 1) return [self steamCell:collectionView at:indexPath];
+#endif
     UICollectionViewCell* cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"AppCell" forIndexPath:indexPath];
     
     TemporaryApp* app = _sortedAppList[indexPath.row];
@@ -1897,10 +2032,12 @@ static const CGFloat kHostRowHeight = 128;
 }
 
 - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)collectionView {
-    return 1; // App collection only
+    // The host's apps, then (from its PC helper) its Steam games
+    return (_selectedHost != nil && _steamGames.count > 0) ? 2 : 1;
 }
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+    if (section == 1) return _selectedHost != nil ? _steamGames.count : 0;
     if (_selectedHost != nil && _sortedAppList != nil) {
         return _sortedAppList.count;
     }
