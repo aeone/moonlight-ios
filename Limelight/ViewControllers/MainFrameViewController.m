@@ -689,7 +689,7 @@ static NSMutableSet* hostList;
         NSString* user = alert.textFields[1].text ?: @"";
         NSString* password = alert.textFields[2].text ?: @"";
         [self showLoadingFrame:^{
-            [[SillWakeHelper shared] signInWithUrl:url user:user password:password completion:^(NSString* error) {
+            [[SillWakeHelper shared] signInUrl:url user:user password:password completion:^(NSString* error) {
                 [self hideLoadingFrame:^{
                     if (error != nil) {
                         [self presentSillAlert:@"Couldn't sign in" message:error];
