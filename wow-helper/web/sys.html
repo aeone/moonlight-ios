@@ -43,7 +43,7 @@ let tab = localStorage.sysTab || 'win', timer = null, startItems = null, startQ 
 const $ = s => document.querySelector(s), e = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1300); };
 const get = p => fetch(p, {cache: 'no-store'}).then(r => r.json());
-const post = (p, b) => fetch(p, {method: 'POST', headers: {'X-Sys': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(b || {})}).then(r => r.json()).catch(() => ({ok: false}));
+const post = (p, b) => fetch(p, {method: 'POST', headers: {'X-Sys': '1', 'X-Helper-Key': window.HELPER_KEY || '', 'Content-Type': 'application/json'}, body: JSON.stringify(b || {})}).then(r => r.json()).catch(() => ({ok: false}));
 const short = t => t.length > 60 ? t.slice(0, 58) + '…' : t;
 
 function nav() { $('#nav').innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join(''); }

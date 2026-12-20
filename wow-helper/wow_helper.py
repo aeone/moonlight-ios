@@ -26,6 +26,21 @@ try:
     import sc as scactions   # Star Citizen action list (/sc/actions)
 except ImportError:
     scactions = None
+try:
+    import steam             # Steam games: list, covers, launch in Big Picture (/steam/...)
+except Exception:
+    steam = None
+import hmac
+
+# The shared key (helper.key next to this file, from 1Password item "Freyia helper key"). When it is
+# there, every action (POST) needs it in X-Helper-Key; reading stays open. Without it, actions only
+# need X-Sys, as before.
+KEYFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'helper.key')
+def helper_key():
+    try:
+        return open(KEYFILE, encoding='utf-8').read().strip() or None
+    except OSError:
+        return None
 
 LINE = re.compile(rb'WCB1\|(\d+)\|(\d+)/(\d+)\|(.*)$')
 STATE = {}          # type -> {"doc": parsed, "at": time}
@@ -33,7 +48,7 @@ PARTS = {}          # first-seq -> {part: (n, bytes)}
 LOCK = threading.Lock()
 LOGINFO = {"path": None}
 STARTED = time.time()
-HELPERV = "wc-helper2"
+HELPERV = "wc-helper3"
 
 def feed(raw_line):
     m = LINE.search(raw_line.rstrip(b'\r'))
@@ -271,7 +286,9 @@ def health():
         out = {"helper": HELPERV, "started": int(STARTED), "uptimeS": round(time.time() - STARTED),
                "log": LOGINFO["path"], "ages": ages, "beatAge": ba, "posAge": ages.get("pos"),
                "aurasAge": ages.get("auras"), "loggedOut": logged_out,
-               "gameLive": bool(live) and not logged_out}
+               "gameLive": bool(live) and not logged_out,
+               "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions)) if on is not None],
+               "needsKey": helper_key() is not None}
         return out
 
 def raw(t):
@@ -344,7 +361,18 @@ class H(BaseHTTPRequestHandler):
             if body is None: self.send_error(404); return
             self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
-        if p == '/sc/actions' and scactions is not None:
+        m = re.fullmatch(r'/steam/cover/(\d+)\.jpg', p)
+        if m and steam is not None:
+            c = steam.cover(int(m.group(1)))
+            if c is None: self.send_error(404); return
+            data, ct = c
+            self.send_response(200); self.send_header('Content-Type', ct)
+            self.send_header('Cache-Control', 'max-age=86400'); self.send_header('Content-Length', str(len(data)))
+            self.end_headers(); self.wfile.write(data); return
+        if p == '/steam/games' and steam is not None:
+            try: body, ct = json.dumps({"games": steam.games()}).encode(), 'application/json'
+            except Exception as ex: body, ct = json.dumps({"games": [], "error": str(ex)}).encode(), 'application/json'
+        elif p == '/sc/actions' and scactions is not None:
             try: body, ct = json.dumps(scactions.build()).encode(), 'application/json'
             except Exception as ex: body, ct = json.dumps({"error": str(ex)}).encode(), 'application/json'
         elif p == '/state.json':
@@ -380,12 +408,19 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         # Actions need a custom header: a web page on another site cannot send one without our consent.
         p = self.path.split('?')[0]
-        if sysctl is None or not p.startswith('/sys/') or self.headers.get('X-Sys') != '1':
+        if self.headers.get('X-Sys') != '1':
             self.send_error(403); return
+        key = helper_key()
+        if key and not hmac.compare_digest(self.headers.get('X-Helper-Key', '').encode(), key.encode()):
+            self.send_error(401, 'Needs the helper key'); return
+        if not ((p.startswith('/sys/') and sysctl is not None) or (p.startswith('/steam/') and steam is not None)):
+            self.send_error(404); return
         try:
             n = int(self.headers.get('Content-Length') or 0)
             a = json.loads(self.rfile.read(min(n, 4096)) or b'{}')
-            if p == '/sys/focus': ok = sysctl.focus(int(a['id']))
+            if p == '/steam/launch': ok = steam.launch(int(a['id']))
+            elif p == '/steam/bigpicture': ok = steam.big_picture()
+            elif p == '/sys/focus': ok = sysctl.focus(int(a['id']))
             elif p == '/sys/minimize': ok = sysctl.minimize(int(a['id']))
             elif p == '/sys/close': ok = sysctl.close(int(a['id']))
             elif p == '/sys/shortcut': ok = sysctl.shortcut(str(a['id']))
