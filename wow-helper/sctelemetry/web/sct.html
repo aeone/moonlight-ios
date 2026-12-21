@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Star Citizen</title>
+<style>
+:root { --bg:#070b10; --panel:#0e1620; --line:#1d2a38; --ink:#d7e6f2; --dim:#6f8396; --cyan:#3fd0ff;
+        --green:#45e08a; --amber:#ffb340; --red:#ff4d5e; --off:#2a3644; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+  font:13px/1.25 -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-user-select:none; user-select:none; }
+#bar { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; }
+#dot { width:9px; height:9px; border-radius:50%; background:var(--red); flex:none; }
+#dot.ok { background:var(--green); } #dot.stale { background:var(--amber); }
+#ship { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+#where { color:var(--dim); overflow:hidden; text-overflow:ellipsis; flex:1; text-align:right; }
+.pill { font-size:11px; padding:1px 6px; border-radius:8px; border:1px solid var(--line); color:var(--cyan); flex:none; }
+nav { display:flex; border-bottom:1px solid var(--line); }
+nav button { flex:1; background:none; border:0; color:var(--dim); padding:7px 0; font:inherit; font-weight:600; letter-spacing:.04em; }
+nav button.on { color:var(--cyan); box-shadow:inset 0 -2px 0 var(--cyan); }
+main { padding:8px; overflow-y:auto; height:calc(100% - 70px); }
+.tab { display:none; } .tab.on { display:block; }
+#msg { display:none; margin:8px; padding:10px; border:1px solid var(--line); border-radius:8px; color:var(--dim); }
+body.down #msg { display:block; } body.down main { opacity:.35; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:6px; }
+.ro { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; min-height:48px; }
+.ro b { display:block; font-size:18px; font-variant-numeric:tabular-nums; font-weight:600; }
+.ro small, .lbl { color:var(--dim); font-size:10px; letter-spacing:.06em; text-transform:uppercase; }
+.bars { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; margin:6px 0; }
+.bar { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:5px 8px; }
+.bar .t { display:flex; justify-content:space-between; }
+.bar .track { height:6px; background:var(--off); border-radius:3px; margin-top:4px; overflow:hidden; display:flex; gap:2px; }
+.bar .fill { height:100%; background:var(--cyan); border-radius:3px; flex:none; }
+.bar.warn .fill { background:var(--amber); } .bar.crit .fill { background:var(--red); }
+.faces { display:flex; gap:2px; margin-top:3px; } .faces i { flex:1; height:4px; border-radius:2px; background:var(--off); }
+.lamps { display:grid; grid-template-columns:repeat(10, 1fr); gap:3px; margin:6px 0; }
+.lamp { text-align:center; font-size:9px; font-weight:700; padding:4px 0; border-radius:4px; background:var(--off); color:#0008; }
+.lamp.nominal { background:#173a2a; color:var(--green); } .lamp.off { background:var(--off); color:var(--dim); }
+.lamp.minor { background:var(--amber); color:#000; } .lamp.major { background:var(--red); color:#000; }
+.lamp.flash { animation:fl 0.6s steps(2) infinite; } @keyframes fl { 50% { opacity:.25; } }
+h3 { margin:12px 2px 6px; color:var(--dim); font-size:10px; letter-spacing:.08em; text-transform:uppercase; font-weight:600; }
+.keys { display:grid; grid-template-columns:repeat(auto-fill, minmax(72px, 1fr)); gap:6px; }
+.key { position:relative; overflow-wrap:anywhere; background:var(--panel); border:1px solid var(--line); border-radius:9px; color:var(--ink);
+  min-height:52px; padding:6px 4px; font:inherit; font-size:11px; font-weight:600; text-align:center; }
+.key:active { transform:scale(.96); background:#16222f; }
+.key.lit { border-color:var(--cyan); box-shadow:0 0 0 1px var(--cyan) inset; color:var(--cyan); }
+.key.na { opacity:.3; }
+.key.ok { animation:okf .5s; } @keyframes okf { 0% { background:#1d4a33; } }
+.key.no { animation:nof .5s; } @keyframes nof { 0% { background:#4a1d24; } }
+.key .s { display:block; font-size:9px; color:var(--dim); font-weight:400; margin-top:2px; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; margin:6px 0; }
+#toast { position:fixed; left:50%; bottom:10px; transform:translateX(-50%); background:#000c; border:1px solid var(--line);
+  padding:6px 12px; border-radius:14px; font-size:12px; display:none; z-index:5; }
+.cat { margin-top:10px; }
+@media (min-width:600px) { .tab.on.split { display:grid; grid-template-columns:1fr 1fr; gap:10px; } }
+</style>
+</head>
+<body class="down">
+<div id="bar"><span id="dot"></span><span id="ship">Star Citizen</span><span id="mm" class="pill" hidden></span><span id="where"></span></div>
+<nav><button data-t="fly" class="on">FLIGHT</button><button data-t="me">ME</button><button data-t="all">ALL</button></nav>
+<div id="msg">Connecting…</div>
+<main>
+  <section id="fly" class="tab on split">
+    <div>
+      <div class="grid">
+        <div class="ro"><small>Speed</small><b id="spd">–</b></div>
+        <div class="ro"><small id="altl">Alt</small><b id="alt">–</b></div>
+        <div class="ro"><small>VSI</small><b id="vsi">–</b></div>
+        <div class="ro"><small>Hdg</small><b id="hdg">–</b></div>
+        <div class="ro"><small>G</small><b id="gm">–</b></div>
+      </div>
+      <div class="bars">
+        <div class="bar" id="b-sh"><div class="t"><span class="lbl">Shields</span><span id="shv">–</span></div><div class="track"><div class="fill"></div></div><div class="faces" id="faces"></div></div>
+        <div class="bar" id="b-hull"><div class="t"><span class="lbl">Hull</span><span>–</span></div><div class="track"><div class="fill"></div></div></div>
+        <div class="bar" id="b-h2"><div class="t"><span class="lbl">Hydrogen</span><span>–</span></div><div class="track"><div class="fill"></div></div></div>
+        <div class="bar" id="b-qt"><div class="t"><span class="lbl">Quantum fuel</span><span>–</span></div><div class="track"><div class="fill"></div></div></div>
+      </div>
+      <div class="lamps" id="lamps"></div>
+      <div class="card" id="qt" hidden></div>
+    </div>
+    <div>
+      <h3>Ship</h3><div class="keys" id="k-ship"></div>
+      <h3>Flight</h3><div class="keys" id="k-flight"></div>
+      <h3>Modes</h3><div class="keys" id="k-modes"></div>
+    </div>
+  </section>
+  <section id="me" class="tab split">
+    <div>
+      <div class="bars" id="vitals"></div>
+      <div class="grid">
+        <div class="ro"><small>Heart</small><b id="hr">–</b></div>
+        <div class="ro"><small>aUEC</small><b id="uec" style="font-size:14px">–</b></div>
+        <div class="ro"><small>CrimeStat</small><b id="cs">–</b></div>
+        <div class="ro"><small>Outside</small><b id="ext">–</b></div>
+      </div>
+      <div class="card" id="loc">–</div>
+      <div class="card" id="contract" hidden></div>
+    </div>
+    <div><h3>Player</h3><div class="keys" id="k-me"></div></div>
+  </section>
+  <section id="all" class="tab"><div id="cats">Loading the game's action list…</div></section>
+</main>
+<div id="toast"></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = t => String(t === undefined || t === null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const BASE = /\/sct$/.test(location.pathname) ? location.pathname + '/' : location.pathname.replace(/[^/]*$/, '');  // /sct/
+const KEY = () => window.HELPER_KEY || localStorage.getItem('sct.key') || '';
+const q = new URLSearchParams(location.search); if (q.get('key')) localStorage.setItem('sct.key', q.get('key'));
+// strip protobuf enum prefixes: VEHICLE_MASTER_MODE_SCM -> scm
+const en = (v, p) => typeof v === 'string' ? v.replace(p, '').toLowerCase() : v;
+const pct = (c, m) => m > 0 ? Math.max(0, Math.min(1, c / m)) : 0;
+const fx = (n, d = 0) => (n === undefined || n === null || isNaN(n)) ? '–' : Number(n).toFixed(d);
+let S = {}, OFFERED = null;
+
+// One tap = one action. `on(state)` lights the key from telemetry; it never sends anything.
+const V = s => s.vehicle && s.vehicle.state || {};
+const FL = s => (V(s).flight || {});
+const SET = (s, k) => ((FL(s).settings || {})[k] || {}).active;
+const OPM = s => en(((s.actor || {}).state || {}).operator_mode, 'ACTOR_OPERATOR_MODE_');
+const KEYS = {
+  'k-ship': [
+    ['Flight ready', 'v_flightready'],
+    ['Power', 'v_power_toggle', s => (V(s).power || {}).powerplants],
+    ['Shields', 'v_power_toggle_shields', s => (V(s).power || {}).shield_generators],
+    ['Thrusters', 'v_power_toggle_thrusters', s => (V(s).power || {}).engines],
+    ['Weapons', 'v_power_toggle_weapons', s => (V(s).power || {}).weapons],
+    ['Lights', 'v_lights', s => V(s).lights_enabled],
+    ['Doors', 'v_toggle_all_doors', s => en((V(s).doors || {}).open_state, 'DOOR_OPEN_STATE_') === 'opened', s => en((V(s).doors || {}).open_state, 'DOOR_OPEN_STATE_')],
+    ['Lock', 'v_toggle_all_doorlocks', s => en((V(s).doors || {}).lock_state, 'DOOR_LOCK_STATE_') === 'locked'],
+  ],
+  'k-flight': [
+    ['Gear', 'v_toggle_landing_system', s => /deploy/.test(en((FL(s).state || {}).gear, 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_') || ''), s => en((FL(s).state || {}).gear, 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_')],
+    ['VTOL', 'v_vtol_toggle', s => /deploy/.test(en((FL(s).state || {}).vtol, 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_') || '')],
+    ['NAV / SCM', 'v_master_mode_cycle', null, s => en((V(s).master_mode || {}).mode, 'VEHICLE_MASTER_MODE_')],
+    ['QT engage', 'v_toggle_qdrive_engagement', s => !!V(s).quantum_travel && /align|travel/.test(en(V(s).quantum_travel.state, 'QUANTUM_TRAVEL_STATE_') || '')],
+    ['Request landing', 'v_atc_request'],
+    ['Docking', 'v_toggle_docking_request'],
+    ['Limiter', 'v_ifcs_speed_limiter_toggle', s => SET(s, 'ifcs_speed_limiter')],
+    ['Decoupled', 'v_ifcs_vector_decoupling_toggle', s => SET(s, 'ifcs_coupled') === false],
+    ['G-safe', 'v_ifcs_toggle_gforce_safety', s => SET(s, 'ifcs_g_safe')],
+  ],
+  'k-modes': [
+    ['Guns', 'v_set_guns_mode', s => OPM(s) === 'combat'],
+    ['Mining', 'v_set_mining_mode', s => OPM(s) === 'mining'],
+    ['Salvage', 'v_set_salvage_mode', s => OPM(s) === 'salvage'],
+    ['Scan', 'v_set_scan_mode', s => OPM(s) === 'scanning'],
+    ['Quantum', 'v_set_quantum_mode', s => OPM(s) === 'quantum_navigation'],
+    ['Refuel', 'v_set_refuel_mode', s => OPM(s) === 'refuel'],
+    ['Ping', 'v_invoke_ping', null, null, 1000],
+  ],
+  'k-me': [
+    ['mobiGlas', 'mobiglas'], ['Star map', 'v_starmap'], ['Helmet', 'toggleEquipHelmet'],
+    ['Flashlight', 'toggle_flashlight'], ['Visor wipe', 'visor_wipe'],
+  ],
+};
+
+function key(label, action, hold) {
+  const b = document.createElement('button');
+  b.className = 'key'; b.dataset.a = action;
+  b.textContent = label; b.appendChild(document.createElement('span')).className = 's';
+  b.addEventListener('click', () => send(action, hold, b));
+  return b;
+}
+for (const [box, list] of Object.entries(KEYS))
+  for (const [label, action, , , hold] of list) $(box).appendChild(key(label, action, hold));
+
+function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.display = 'none', 1800); }
+const WHY = { rate_limited: 'Too quick: try again', filtered: 'The game is blocking that now (menu or cutscene?)',
+  unknown_action: 'The game doesn\u2019t offer that here', map_inactive: 'Not available in this seat',
+  hold_not_allowed: 'That one can\u2019t be held', failed: 'Game Telemetry Actions may be off in the game' };
+async function send(action, hold, el) {
+  let r;
+  try {
+    const res = await fetch(BASE + 'action', { method: 'POST', headers: { 'X-Sys': '1', 'X-Helper-Key': KEY(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: action, hold_ms: hold || 0 }) });
+    r = res.status === 401 ? { ok: false, message: 'Needs the helper key' } : await res.json();
+  } catch (e) { r = { ok: false, message: 'Helper not reachable' }; }
+  if (el) { el.classList.remove('ok', 'no'); void el.offsetWidth; el.classList.add(r.ok ? 'ok' : 'no'); }
+  if (!r.ok) toast(WHY[r.status] || r.message || r.status || 'Failed');
+}
+
+function bar(id, frac, text, low = 0.25, crit = 0.1) {
+  const e = $(id); if (!e) return;
+  e.querySelector('.fill').style.width = (frac * 100).toFixed(1) + '%';
+  e.querySelector('.t span:last-child').textContent = text;
+  e.classList.toggle('warn', frac <= low && frac > crit); e.classList.toggle('crit', frac <= crit);
+}
+const LAMPS = ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'];
+$('lamps').innerHTML = LAMPS.map(l => `<div class="lamp" id="l-${l}">${l.toUpperCase()}</div>`).join('');
+const VITALS = [['health', 'Health'], ['oxygen', 'O\u2082'], ['hunger', 'Food'], ['thirst', 'Water'], ['body_temperature', 'Temp']];
+$('vitals').innerHTML = VITALS.map(([k, n]) => `<div class="bar" id="v-${k}"><div class="t"><span class="lbl">${n}</span><span>–</span></div><div class="track"><div class="fill"></div></div></div>`).join('');
+
+function render(s) {
+  S = s;
+  const age = s.age_ms, live = s.connected && age !== null && age < 2000;
+  $('dot').className = live ? 'ok' : (s.connected ? 'stale' : '');
+  const g = s.game || {};
+  let down = null;
+  if (!s.connected) down = s.error || 'Not connected to the game';
+  else if (g.state && g.state !== 'in_game') down = g.state === 'loading' ? 'Loading…' : 'In the main menu';
+  else if (!live) down = 'No fresh data from the game';
+  document.body.classList.toggle('down', !!down);
+  if (down) $('msg').textContent = down;
+  const v = V(s), f = FL(s), ins = f.instruments || {};
+  $('ship').textContent = v.name || (s.actor ? 'On foot' : 'Star Citizen');
+  const mm = en((v.master_mode || {}).mode, 'VEHICLE_MASTER_MODE_');
+  $('mm').hidden = !mm; $('mm').textContent = mm === 'navigation' ? 'NAV' : (mm || '').toUpperCase();
+  const st = (s.actor || {}).state || {}, loc = (st.location || {});
+  const hier = (loc.hierarchy || []).map(h => h.display_name).filter(Boolean);
+  $('where').textContent = hier.slice(-2).join(' \u203a ') + (loc.armistice_zone ? ' \u00b7 armistice' : '');
+  // flight
+  $('spd').textContent = s.vehicle ? fx(ins.speed) : '–';
+  const useRadar = ins.radar_altitude !== undefined && ins.radar_altitude > 0 && ins.radar_altitude < 2000;
+  $('altl').textContent = useRadar ? 'Radar alt' : 'Alt';
+  $('alt').textContent = s.vehicle ? fx(useRadar ? ins.radar_altitude : ins.altitude) : '–';
+  $('vsi').textContent = s.vehicle ? fx(ins.vertical_speed_indicator) : '–';
+  $('hdg').textContent = s.vehicle ? fx(ins.heading) + '\u00b0' : '–';
+  $('gm').textContent = ins.g_meter ? fx(ins.g_meter.current, 1) : '–';
+  const sh = v.shields;
+  bar('b-sh', sh ? Math.min(1, sh.level) : 0, sh ? fx(sh.level * 100) + '%' : '–');
+  $('faces').innerHTML = sh ? (sh.faces || []).map(x => `<i style="background:${x > .5 ? 'var(--cyan)' : x > .2 ? 'var(--amber)' : 'var(--red)'}"></i>`).join('') : '';
+  bar('b-hull', v.health !== undefined ? v.health : 0, v.health !== undefined ? fx(v.health * 100) + '%' : '–');
+  bar('b-h2', ins.hydrogen_fuel || 0, s.vehicle ? fx((ins.hydrogen_fuel || 0) * 100) + '%' : '–');
+  bar('b-qt', ins.quantum_fuel || 0, ins.quantum_fuel !== undefined ? fx(ins.quantum_fuel * 100) + '%' : '–');
+  const an = v.annunciators || {};
+  for (const l of LAMPS) {
+    const a = en(an[l], 'ANNUNCIATOR_STATE_') || '';
+    $('l-' + l).className = 'lamp ' + (a.startsWith('major') ? 'major' : a.startsWith('minor') ? 'minor' : a === 'nominal' ? 'nominal' : 'off') + (a.endsWith('flashing') ? ' flash' : '');
+  }
+  const qt = v.quantum_travel;
+  $('qt').hidden = !qt;
+  if (qt) {
+    const d = qt.remaining_distance_m;
+    $('qt').innerHTML = `<span class="lbl">Quantum</span> ${esc(en(qt.state, 'QUANTUM_TRAVEL_STATE_'))} \u2192 <b>${esc((qt.destination || {}).display_name || '–')}</b><br>` +
+      `spool ${fx((qt.spool_ratio || 0) * 100)}% \u00b7 cal ${fx((qt.calibration_ratio || 0) * 100)}%` +
+      (qt.eta_seconds !== undefined ? ` \u00b7 ETA ${fx(qt.eta_seconds)} s` : '') + (d !== undefined ? ` \u00b7 ${d > 1e6 ? fx(d / 1e9, 2) + ' Gm' : fx(d / 1000) + ' km'}` : '');
+  }
+  // me
+  const vit = (s.actor || {}).vitals || {};
+  for (const [k] of VITALS) { const gg = vit[k]; bar('v-' + k, gg ? pct(gg.current, gg.max) : 0, gg ? fx(gg.current, k === 'body_temperature' ? 1 : 0) + (k === 'body_temperature' ? '\u00b0C' : '') : '–', 0.3, 0.15); }
+  $('hr').textContent = vit.heart_rate ? fx(vit.heart_rate) : '–';
+  $('uec').textContent = st.uec_balance !== undefined ? Number(st.uec_balance).toLocaleString() : '–';
+  $('cs').textContent = st.crime_stat !== undefined ? st.crime_stat : '–';
+  const env = (s.actor || {}).environment || {};
+  $('ext').textContent = env.external_temperature !== undefined ? fx(env.external_temperature) + '\u00b0' : '–';
+  $('loc').innerHTML = hier.length ? `<span class="lbl">Location</span><br>${esc(hier.join(' \u203a '))}` +
+    (loc.jurisdiction ? `<br><span class="lbl">Law</span> ${esc(loc.jurisdiction.display_name)}` : '') + (loc.armistice_zone ? ' \u00b7 armistice zone' : '') : '<span class="lbl">Location</span> –';
+  const c = ((st.tracked_contract || {}).details);
+  $('contract').hidden = !c;
+  if (c) {
+    const left = c.ends_at_unix_ms ? Math.max(0, (Number(c.ends_at_unix_ms) - Date.now()) / 60000) : null;
+    $('contract').innerHTML = `<span class="lbl">Contract</span> ${c.objectives_completed || 0}/${c.objectives_total || 0}` + (left !== null ? ` \u00b7 ${fx(left)} min left` : '') +
+      `<br><b>${esc(c.title)}</b>${c.giver_name ? ' \u00b7 ' + esc(c.giver_name) : ''}<br>${esc((c.current_objective || {}).text)}`;
+  }
+  // keys: lit from telemetry, dimmed if the game doesn't offer the action
+  for (const list of Object.values(KEYS)) for (const [, action, on, sub] of list) {
+    const b = document.querySelector(`.key[data-a="${action}"]`); if (!b) continue;
+    b.classList.toggle('lit', !!(on && on(s)));
+    b.classList.toggle('na', !!OFFERED && !OFFERED.has(action));
+    b.querySelector('.s').textContent = sub ? (sub(s) || '') : '';
+  }
+}
+
+async function poll() {
+  try { render(await (await fetch(BASE + 'state.json', { cache: 'no-store' })).json()); }
+  catch (e) { render({ connected: false, error: 'Helper not reachable' }); }
+  setTimeout(poll, document.hidden ? 2000 : 200);
+}
+async function loadActions() {
+  try {
+    const d = await (await fetch(BASE + 'actions', { cache: 'no-store' })).json();
+    if (!d.actions || !d.actions.length) { $('cats').textContent = d.error || 'The game offers no actions right now.'; setTimeout(loadActions, 5000); return; }
+    OFFERED = new Set(d.actions.map(a => a.name));
+    const by = {};
+    for (const a of d.actions) (by[a.category] = by[a.category] || []).push(a);
+    $('cats').innerHTML = '';
+    for (const cat of Object.keys(by).sort()) {
+      const sec = document.createElement('div'); sec.className = 'cat';
+      sec.innerHTML = `<h3>${esc(cat.replace(/_/g, ' '))}</h3>`;
+      const grid = document.createElement('div'); grid.className = 'keys';
+      for (const a of by[cat]) grid.appendChild(key(a.name.replace(/^v_/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase(), a.name, a.holdable && /ping/.test(a.name) ? 1000 : 0));
+      sec.appendChild(grid); $('cats').appendChild(sec);
+    }
+    setTimeout(loadActions, 60000);
+  } catch (e) { setTimeout(loadActions, 5000); }
+}
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => {
+  for (const x of document.querySelectorAll('nav button')) x.classList.toggle('on', x === b);
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === b.dataset.t);
+});
+poll(); loadActions();
+</script>
+</body>
+</html>

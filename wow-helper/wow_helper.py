@@ -30,6 +30,11 @@ try:
     import steam             # Steam games: list, covers, launch in Big Picture (/steam/...)
 except Exception:
     steam = None
+try:
+    import sctelemetry as sct   # Star Citizen Game Telemetry: live readouts + actions (/sct/...)
+    sct.start()                 # background thread; idles quietly until the game's telemetry is on
+except Exception:
+    sct = None
 import hmac
 
 # The shared key (helper.key next to this file, from 1Password item "Freyia helper key"). When it is
@@ -287,7 +292,7 @@ def health():
                "log": LOGINFO["path"], "ages": ages, "beatAge": ba, "posAge": ages.get("pos"),
                "aurasAge": ages.get("auras"), "loggedOut": logged_out,
                "gameLive": bool(live) and not logged_out,
-               "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions)) if on is not None],
+               "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions), ("sct", sct)) if on is not None],
                "needsKey": helper_key() is not None}
         return out
 
@@ -361,6 +366,13 @@ class H(BaseHTTPRequestHandler):
             if body is None: self.send_error(404); return
             self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
+        if p.startswith('/sct') and sct is not None:
+            try: r = sct.get(self.path)
+            except Exception as ex: r = json.dumps({"error": str(ex)}).encode(), 'application/json'
+            if r is None: self.send_error(404); return
+            body, ct = r
+            self.send_response(200); self.send_header('Content-Type', ct); self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
         m = re.fullmatch(r'/steam/cover/(\d+)\.jpg', p)
         if m and steam is not None:
             c = steam.cover(int(m.group(1)))
@@ -413,11 +425,18 @@ class H(BaseHTTPRequestHandler):
         key = helper_key()
         if key and not hmac.compare_digest(self.headers.get('X-Helper-Key', '').encode(), key.encode()):
             self.send_error(401, 'Needs the helper key'); return
-        if not ((p.startswith('/sys/') and sysctl is not None) or (p.startswith('/steam/') and steam is not None)):
+        if not ((p.startswith('/sys/') and sysctl is not None) or (p.startswith('/steam/') and steam is not None)
+                or (p.startswith('/sct/') and sct is not None)):
             self.send_error(404); return
         try:
             n = int(self.headers.get('Content-Length') or 0)
             a = json.loads(self.rfile.read(min(n, 4096)) or b'{}')
+            if p.startswith('/sct/'):
+                d = sct.post(p, a)
+                if d is None: self.send_error(404); return
+                body = json.dumps(d).encode()
+                self.send_response(200); self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
             if p == '/steam/launch': ok = steam.launch(int(a['id']))
             elif p == '/steam/bigpicture': ok = steam.big_picture()
             elif p == '/sys/focus': ok = sysctl.focus(int(a['id']))
