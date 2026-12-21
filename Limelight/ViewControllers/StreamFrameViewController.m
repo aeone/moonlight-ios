@@ -118,11 +118,11 @@ static int gLastRot;
 
 // The tabs, left to right. A Mac (Sill) has no Windows helper pages: its controls sit beside the trackpad.
 - (NSArray<NSNumber *> *)tabModes {
-    return [_vc paneIsSill] ? @[@0, @11, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @2, @4, @6, @5, @7];
+    return [_vc paneIsSill] ? @[@0, @11, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @3, @2, @4, @6, @5, @7];
 }
 static NSString *TabIcon(NSInteger m) {
     switch (m) {
-        case 0: return @"keyboard"; case 1: return @"gamepad"; case 2: return @"buttons"; case 4: return @"wow";
+        case 0: return @"keyboard"; case 1: return @"gamepad"; case 2: return @"buttons"; case 3: return @"gauge"; case 4: return @"wow";
         case 5: return @"zoom"; case 6: return @"wowpad"; case 7: return @"cog"; case 8: return @"system";
         case 9: return @"ship"; case 10: return @"system"; case 11: return @"typing"; default: return @"cog";
     }
@@ -188,7 +188,7 @@ static NSString *TabIcon(NSInteger m) {
         _instruments = _mode == 3
             ? [[InstrumentsView alloc] initWithHost:[vc paneHost]]
             : [[InstrumentsView alloc] initWithHost:[vc paneHost] port:8744 key:@"WowCompanionURL"];
-        if (_mode == 4) _instruments.fallbackURL = @"http://100.117.150.48:8744/";
+        _instruments.fallbackURL = _mode == 3 ? @"http://100.117.150.48:8744/sct/" : @"http://100.117.150.48:8744/";
         [host addSubview:_instruments];
     } else if (_mode == 2) {
         _deck = [[DeckView alloc] initWithFrame:CGRectZero];

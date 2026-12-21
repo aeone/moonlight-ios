@@ -29,7 +29,10 @@
 }
 
 - (instancetype)initWithHost:(NSString *)host {
-    return [self initWithHost:host port:8743 key:@"InstrumentsURL"];
+    // Star Citizen Game Telemetry: the helper's /sct/ page (readouts + game actions), on the shared helper port.
+    // A new key: an address saved for the old SC Telemetry Deck (port 8743) must not override it.
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"InstrumentsURL"];
+    return [self initWithHost:host port:8744 key:@"SCTelemetryURL" path:@"sct/"];
 }
 
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port key:(NSString *)key {
@@ -68,7 +71,7 @@
     _hint.numberOfLines = 0;
     _hint.textColor = [UIColor colorWithWhite:0.7 alpha:1];
     _hint.font = [UIFont systemFontOfSize:14];
-    _hint.text = @"Instruments shows a web page from your PC in this half, such as the Star Citizen telemetry deck.\n\nOn the PC, open SC Telemetry Deck > Options > Tablet / phone, allow local network access, then tap the box below and enter the address shown there (it includes a token), and tap Open.";
+    _hint.text = @"Instruments shows a page from the helper on your PC in this half, such as Star Citizen's live telemetry.\n\nThe helper serves it at http://pc-address:8744/sct/. In Star Citizen, turn on Game Telemetry and Game Telemetry Actions (Options > Comms, FOIP, VR & Head Tracking). Tap the box below to change the address, then Open.";
     [self addSubview:_hint];
 
     _status = [[UILabel alloc] init];
@@ -93,7 +96,7 @@
     _field.returnKeyType = UIReturnKeyGo;
     _field.clearButtonMode = UITextFieldViewModeWhileEditing;
     _field.delegate = self;
-    _field.placeholder = @"http://pc-address:8743/…";
+    _field.placeholder = @"http://pc-address:8744/sct/";
     [self addSubview:_field];
 
     _go = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -213,8 +216,8 @@
 }
 
 static NSArray<NSDictionary *> *SettingsPages(void) {
-    return @[ @{@"title": @"Star Citizen telemetry deck page", @"key": @"InstrumentsURL", @"port": @8743},
-              @{@"title": @"WoW companion page", @"key": @"WowCompanionURL", @"port": @8744} ];
+    return @[ @{@"title": @"Star Citizen telemetry page", @"key": @"SCTelemetryURL", @"port": @8744, @"path": @"sct/"},
+              @{@"title": @"WoW companion page", @"key": @"WowCompanionURL", @"port": @8744, @"path": @""} ];
 }
 
 - (instancetype)initWithHost:(NSString *)host {
@@ -258,13 +261,13 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
     for (NSDictionary *p in SettingsPages()) {
         if (i == 1) {
             [_rows addObject:[self label:@"Other" size:20 color:fg bold:YES]];
-            UIButton *sc = [self button:@"  Open the Star Citizen telemetry deck" action:@selector(openTelemetry) tag:0];
+            UIButton *sc = [self button:@"  Open Star Citizen telemetry" action:@selector(openTelemetry) tag:0];
             [sc setImage:[SVGIcon imageNamed:@"ship" pointSize:22] forState:UIControlStateNormal];
             sc.tintColor = [UIColor colorWithRed:0.4 green:0.75 blue:1 alpha:1];
             [_rows addObject:sc];
         }
         NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:p[@"key"]];
-        NSString *def = _host.length ? [NSString stringWithFormat:@"http://%@:%@/", _host, p[@"port"]] : @"(no stream host)";
+        NSString *def = _host.length ? [NSString stringWithFormat:@"http://%@:%@/%@", _host, p[@"port"], p[@"path"]] : @"(no stream host)";
         [_rows addObject:[self label:p[@"title"] size:15 color:fg bold:YES]];
         [_rows addObject:[self label:saved.length ? saved : [def stringByAppendingString:@"  (default: the stream host)"] size:13 color:dim bold:NO]];
         [_rows addObject:[self button:@"Change address" action:@selector(change:) tag:i]];
@@ -285,7 +288,7 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:p[@"title"] message:@"Address of the page, e.g. http://100.117.150.48:8744/" preferredStyle:UIAlertControllerStyleAlert];
     NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:p[@"key"]];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
-        f.text = saved.length ? saved : (self->_host.length ? [NSString stringWithFormat:@"http://%@:%@/", self->_host, p[@"port"]] : @"");
+        f.text = saved.length ? saved : (self->_host.length ? [NSString stringWithFormat:@"http://%@:%@/%@", self->_host, p[@"port"], p[@"path"]] : @"");
         f.keyboardType = UIKeyboardTypeURL; f.autocapitalizationType = UITextAutocapitalizationTypeNone; f.autocorrectionType = UITextAutocorrectionTypeNo;
     }];
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
