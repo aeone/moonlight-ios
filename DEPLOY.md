@@ -1,7 +1,7 @@
 # Deploying Moonlight Fork to Nyra (iPhone Duo)
 
 App: "Moonlight Fork", bundle id `me.ryizo.MoonlightFork` (separate from Ryi's Moonlight; same
-pairing/settings are NOT shared). Branch `feat/laptop-view`. Team H24M236ZZH (paid), wildcard
+pairing/settings are NOT shared). Branch `main` (since 2026-12-22: laptop-upside-down and wow-companion-full together). Team H24M236ZZH (paid), wildcard
 profile "iOS Team Provisioning Profile: *" includes Nyra (UDID 00008160-000A28912E980036); it
 lasts to 2027-11-26.
 
@@ -11,7 +11,8 @@ Never quit or restart Xcode.
 
 ## 1. Build and sign (valkyrie)
 
-Build clone: `~/Build/wt/rgc2-laptop` (the fork on `feat/laptop-view`). Update it:
+Build clone: `~/Build/wt/rgc2-laptop` (the fork on `main`, fetched from GitHub's copy, which follows
+git.int.ryi.ai within about 2 minutes). Update it:
 
     ssh valkyrie 'cd ~/Build/wt/rgc2-laptop && git checkout Limelight/Limelight-Info.plist && git pull --ff-only'
 
@@ -102,6 +103,6 @@ Keep valkyrie's disk from filling: a full disk fails builds.)
 
 `~/Build/wt/rgc2-laptop` can disappear (other work cleans `~/Build/wt` when the disk is full). Re-create it:
 
-    cd ~/Build/wt && git clone --branch feat/laptop-view --recurse-submodules --shallow-submodules --depth 1 git@github.com:aeone/moonlight-ios.git rgc2-laptop
+    cd ~/Build/wt && git clone --branch main --recurse-submodules --shallow-submodules --depth 1 git@github.com:aeone/moonlight-ios.git rgc2-laptop
 
 then re-apply the display-name edit in `Limelight/Limelight-Info.plist` (`CFBundleDisplayName` = `Moonlight Fork`). If the build script's `DONE` file never appears, check the clone exists before assuming a slow build: `build.sh` fails silently when its `cd` fails.
