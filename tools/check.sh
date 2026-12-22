@@ -8,6 +8,8 @@
 # valkyrie asleep or unreachable means no build, so no merge: the bot hands the branch back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# wow-helper/__pycache__ is tracked: writing it would leave the worktree modified, and finish.sh then refuses
+export PYTHONDONTWRITEBYTECODE=1
 
 if [ -d wow-helper/tests ]; then
   python3 -m unittest discover -s wow-helper/tests -p 'test_*.py' >/dev/null 2>&1 \
