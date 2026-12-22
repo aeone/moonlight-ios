@@ -11,10 +11,10 @@ Never quit or restart Xcode.
 
 ## 1. Build and sign (valkyrie)
 
-Build clone: `~/Build/wt/rgc2-laptop` (the fork on `main`, fetched from GitHub's copy, which follows
+Build clone: `~/Build/rgc2/laptop` (the fork on `main`, fetched from GitHub's copy, which follows
 git.int.ryi.ai within about 2 minutes). Update it:
 
-    ssh valkyrie 'cd ~/Build/wt/rgc2-laptop && git checkout Limelight/Limelight-Info.plist && git pull --ff-only'
+    ssh valkyrie 'cd ~/Build/rgc2/laptop && git checkout Limelight/Limelight-Info.plist && git pull --ff-only'
 
 Then set the display name locally (not committed; upstream's is `${PRODUCT_NAME}`, which would
 read "Moonlight"): in `Limelight/Limelight-Info.plist` change `CFBundleDisplayName` to
@@ -101,8 +101,8 @@ Keep valkyrie's disk from filling: a full disk fails builds.)
 
 ## Rebuilding the valkyrie clone
 
-`~/Build/wt/rgc2-laptop` can disappear (other work cleans `~/Build/wt` when the disk is full). Re-create it:
+`~/Build/rgc2/laptop` can disappear (it once lived in `~/Build/wt`, which other work cleans when the disk is full). Re-create it:
 
-    cd ~/Build/wt && git clone --branch main --recurse-submodules --shallow-submodules --depth 1 git@github.com:aeone/moonlight-ios.git rgc2-laptop
+    mkdir -p ~/Build/rgc2 && cd ~/Build/rgc2 && git clone --branch main --recurse-submodules --shallow-submodules --depth 1 git@github.com:aeone/moonlight-ios.git laptop
 
 then re-apply the display-name edit in `Limelight/Limelight-Info.plist` (`CFBundleDisplayName` = `Moonlight Fork`). If the build script's `DONE` file never appears, check the clone exists before assuming a slow build: `build.sh` fails silently when its `cd` fails.
