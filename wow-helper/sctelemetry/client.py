@@ -53,6 +53,7 @@ class Telemetry:
         self._frame_at = None
         self._contract = {}           # revision -> details kept
         self._events = deque(maxlen=EVENTS_KEPT)
+        self._event_n = 0             # counts events taken, so a page can tell new ones from old
         self._actions = None
         self._actions_at = 0.0
         self._status = {"connected": False, "error": None, "code": None, "since": None,
@@ -138,8 +139,11 @@ class Telemetry:
                     self._contract = {"revision": tc.revision, "details": _dict(tc.details)}
                 elif tc.revision != self._contract.get("revision"):
                     self._contract = {"revision": tc.revision, "details": None}
+            elif frame.HasField("actor"):
+                self._contract = {}       # no longer tracking one: don't show the last one
             for ev in frame.events.events if frame.HasField("events") else ():
-                self._events.append({"t": int(now * 1000), "type": _event_name(ev.type)})
+                self._event_n += 1
+                self._events.append({"n": self._event_n, "t": int(now * 1000), "type": _event_name(ev.type)})
 
     # ---- reading ---------------------------------------------------------------------------
     def state(self):
@@ -157,14 +161,15 @@ class Telemetry:
         game = d.get("game", {})
         game["state"] = _short(game.get("state"), "GAME_STATE_")
         out["seq"] = int(d.get("header", {}).get("sequence", 0))
+        out["game_time_ms"] = int(d.get("header", {}).get("game_time_unix_ms", 0))
         out["game"] = game
         for k in ("vehicle", "weapons", "actor", "turret"):
             if frame.HasField(k):
                 out[k] = d[k]
         if "actor" in out:
             st = out["actor"].get("state", {})
-            if contract.get("details") is not None:
-                st.setdefault("tracked_contract", {})["details"] = contract["details"]
+            if "tracked_contract" in st and contract.get("details") is not None:
+                st["tracked_contract"]["details"] = contract["details"]
         out["events"] = events
         return out
 

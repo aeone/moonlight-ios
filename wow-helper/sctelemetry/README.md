@@ -38,7 +38,9 @@ sct.post(path, args)  # -> dict or None, for POST /sct/action {name, hold_ms}
 `state()` returns `{connected, error, code, age_ms, seq, game, vehicle?, weapons?, actor?, turret?,
 events}`. The sub-objects use the proto's field names (`vehicle.state.flight.instruments.speed`,
 `actor.vitals.oxygen`, ...). Enum values stay in full (`VEHICLE_MASTER_MODE_SCM`). `events` holds the
-last 20 event types with times. Contract details come once per revision and are filled back in.
+last 20 events as `{n, t, type}`, where `n` counts up so the page can tell a new event from an old one.
+`game_time_ms` is the frame's game clock (for a contract's time left). Contract details come once
+per revision and are filled back in; they are dropped when no contract is tracked.
 
 `trigger` statuses: `ok`, `unknown_action`, `map_inactive` (not in this seat), `rate_limited` (same
 action within 200 ms, or a hold still running), `failed` (actions off in the game), `hold_not_allowed`,
@@ -49,7 +51,7 @@ rules before it sends anything.
 
 | route | what |
 |---|---|
-| `GET /sct/` | the touch page (`web/sct.html`): Flight, Me and All tabs, responsive from 340 to 700 px |
+| `GET /sct/` | the touch page (`web/sct.html`): Flight, Mission, Deck, Me and All tabs, from 340 px to the Thor's 1080 px |
 | `GET /sct/state.json` | `state()` |
 | `GET /sct/actions` | `{actions: [...]}` (`?fresh` asks the game again) |
 | `GET /sct/health` | `health()` |
@@ -60,10 +62,30 @@ telemetry (gear, lights, power, shields, doors, limiter, operator mode and the r
 the game isn't offering. When there is no connection it dims itself and says why. It sends the key
 from `window.HELPER_KEY`, or from `?key=` given once, which it then remembers.
 
+- **Flight**: gauges for speed, boost and G; radar altitude, vertical speed, air density; shields
+  per face (1, 2 or 4), heading, hull, hydrogen and quantum fuel; the ten annunciator lamps, the
+  nine power switches and the IFCS settings; the weapon preset, each weapon's state and the decoy
+  and noise counts. The proto has no ammo counts and no power levels, only on/off.
+- **Mission**: the tracked contract (title, giver, current objective, objectives done of total,
+  time left), quantum travel (state, destination, ETA, distance, spool, calibration, fuel), the
+  location path with jurisdiction, armistice and CrimeStat, and the seat. The proto gives only
+  the current objective, not the full list.
+- **Deck**: pages of buttons, Stream Deck style, kept in the phone's `localStorage`
+  (`sct.deck.v1`), never on the PC. Edit adds buttons from the game's action list, renames,
+  reorders and removes them, and sets a hold time for holdable actions. A page can be tied to a
+  seat role or a ship; "Follow seat" only changes which page is shown, never sends anything.
+  Every button is one action. Self-destruct, eject and emergency exit are on no default page and
+  take two taps to add.
+- **Alerts**: a short flash at the screen edge (three pulses, under 3 Hz; a still glow with
+  reduced motion) when a warning starts: incoming missile, hit, shields down, a shield face down,
+  hull, oxygen or health low, downed, a major annunciator, CrimeStat up, hydrogen low (quantum
+  fuel, proximity and boost critical are off by default). No sound or vibration. The gear button
+  in the bar turns each one on or off (`sct.alerts.v1`). Alerts only light; they never send.
+
 ## Licence rules this follows (SDK LICENSE, `proto/SDK-LICENSE.txt`)
 
 - §4: one tap sends one action. Telemetry only lights buttons; it never triggers anything. No
-  macros, no automation. Self-destruct, eject and emergency exit are left off the first page.
+  macros, no automation. Self-destruct, eject and emergency exit are left off the default pages.
 - §5: telemetry stays on Ryi's own devices: the PC, and the phone over her tailnet. Nothing is
   stored, logged or sent to any other server.
 
@@ -77,9 +99,14 @@ Needs `grpcio` and `protobuf` 3.20 or newer (Freyia has grpcio 1.51.3 and protob
 
 ## Without the game
 
-`python tests/mock_game.py --port 2942 --passphrase test123` stands in for the game: a Cutlass
-Black with 29 actions that change its state, the same auth, rate limit, hold and menu rules.
-`python -m unittest discover -s tests` runs the tests against it.
+`python tests/mock_game.py --port 2942 --passphrase test123` (from `wow-helper/`) stands in for the
+game: a Cutlass Black with actions that change its state, the same auth, rate limit, hold and menu
+rules. `--demo` adds a 40 s loop of warnings (missile, hit, a shield face down, low oxygen,
+downed) to see the alert flashes.
+
+Tests, from `wow-helper/`: `python -m unittest discover -s tests`. Without grpc the telemetry
+tests skip and only the page checks run (`test_sct_page.py`); for all of them:
+`PYTHONDONTWRITEBYTECODE=1 uv run --no-project --with grpcio --with protobuf python -m unittest discover -s tests`.
 
 ## Regenerating the stubs
 
