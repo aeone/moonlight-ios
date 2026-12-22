@@ -71,6 +71,7 @@ static int gLastRot;
 - (NSString *)paneHost;
 - (SillSession *)paneSillSession;
 - (BOOL)paneIsSill;
+- (BOOL)paneFullKeyboardAvailable;
 - (void)place:(UIView *)v rect:(CGRect)r;
 - (void)paneModeChosen:(id)pane;
 @end
@@ -80,7 +81,8 @@ static int gLastRot;
 // 0 keyboard + trackpad, 1 gamepad, 2 deck, 3 Star Citizen telemetry deck (opened from Settings > Other, no tab of its own),
 // 4 WoW page (8744), 5 zoom + minimap, 6 WoW page between the two halves of a gamepad, 7 settings,
 // 8 System page (8744/sys.html: windows, shortcuts, Start menu, tray), 10 Sill controls (a Mac's windows, apps and menus),
-// 11 the iOS keyboard
+// 11 the iOS keyboard, 12 the full keyboard + trackpad on the whole phone screen in landscape (only
+// while the stream is on an external screen and the phone is opened flat)
 @interface CompanionPane : NSObject
 @property (nonatomic) NSInteger mode;
 @property (nonatomic, readonly) UISegmentedControl *control;
@@ -88,6 +90,7 @@ static int gLastRot;
 - (void)install;
 - (void)remove;
 - (void)chooseMode:(NSInteger)mode;
+- (void)refreshTabs;
 - (void)layoutInRect:(CGRect)pane full:(CGRect)full bottom:(BOOL)bottom;
 + (BOOL)mode:(NSInteger)a conflictsWith:(NSInteger)b;
 @end
@@ -106,6 +109,7 @@ static int gLastRot;
     SillSideBar *_sillBar;          // Windows, Apps, Menu, Mac beside the trackpad
     SystemKeyboardView *_sysKb;
     UISegmentedControl *_control;
+    NSArray<NSNumber *> *_tabsShown;   // the modes the bar was built with
 }
 
 - (instancetype)initWithController:(StreamFrameViewController *)vc mode:(NSInteger)mode {
@@ -116,20 +120,32 @@ static int gLastRot;
 
 - (UISegmentedControl *)control { return _control; }
 
+- (void)makeControl:(NSArray *)items {
+    _tabsShown = [self tabModes];
+    _control = [[UISegmentedControl alloc] initWithItems:items];
+    _control.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    _control.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
+    _control.selectedSegmentTintColor = [UIColor colorWithWhite:0.45 alpha:1];
+    [_control addTarget:self action:@selector(controlChanged:) forControlEvents:UIControlEventValueChanged];
+    [_vc.view addSubview:_control];
+}
+
 // The tabs, left to right. A Mac (Sill) has no Windows helper pages: its controls sit beside the trackpad.
 - (NSArray<NSNumber *> *)tabModes {
-    return [_vc paneIsSill] ? @[@0, @11, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @3, @2, @4, @6, @5, @7];
+    NSMutableArray *m = [([_vc paneIsSill] ? @[@0, @11, @1, @2, @5, @7] : @[@0, @11, @1, @8, @9, @3, @2, @4, @6, @5, @7]) mutableCopy];
+    if ([_vc paneFullKeyboardAvailable]) [m insertObject:@12 atIndex:1];
+    return m;
 }
 static NSString *TabIcon(NSInteger m) {
     switch (m) {
         case 0: return @"keyboard"; case 1: return @"gamepad"; case 2: return @"buttons"; case 3: return @"gauge"; case 4: return @"wow";
         case 5: return @"zoom"; case 6: return @"wowpad"; case 7: return @"cog"; case 8: return @"system";
-        case 9: return @"ship"; case 10: return @"system"; case 11: return @"typing"; default: return @"cog";
+        case 9: return @"ship"; case 10: return @"system"; case 11: return @"typing"; case 12: return @"fullkb"; default: return @"cog";
     }
 }
 
 // The keyboard, the gamepad and the zoom minimap each can be in only one pane at a time
-+ (NSInteger)groupOf:(NSInteger)m { return m == 0 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : m == 11 ? 4 : 0; }
++ (NSInteger)groupOf:(NSInteger)m { return m == 0 || m == 12 ? 1 : (m == 1 || m == 6) ? 2 : m == 5 ? 3 : m == 11 ? 4 : 0; }
 + (BOOL)mode:(NSInteger)a conflictsWith:(NSInteger)b {
     NSInteger g = [self groupOf:a];
     return g != 0 && g == [self groupOf:b];
@@ -142,12 +158,7 @@ static NSString *TabIcon(NSInteger m) {
     if (_control == nil) {
         NSMutableArray *items = [NSMutableArray array];
         for (NSNumber *m in [self tabModes]) [items addObject:[SVGIcon imageNamed:TabIcon(m.integerValue) pointSize:26]];
-        _control = [[UISegmentedControl alloc] initWithItems:items];
-        _control.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        _control.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
-        _control.selectedSegmentTintColor = [UIColor colorWithWhite:0.45 alpha:1];
-        [_control addTarget:self action:@selector(controlChanged:) forControlEvents:UIControlEventValueChanged];
-        [host addSubview:_control];
+        [self makeControl:items];
     }
     if (_mode == 1 && [cs getOscController] != nil) {
         _gamepad = [[GamepadView alloc] initWithControllerSupport:cs controller:[cs getOscController]];
@@ -200,7 +211,7 @@ static NSString *TabIcon(NSInteger m) {
         _sysKb = [[SystemKeyboardView alloc] initWithFrame:CGRectZero];
         [host addSubview:_sysKb];
     } else {
-        _mode = 0;
+        if (_mode != 12 || ![vc paneFullKeyboardAvailable]) _mode = 0;
         _kb = [[LaptopKeyboardView alloc] initWithFrame:CGRectZero];
         _trackpad = [[TrackpadView alloc] initWithFrame:CGRectZero];
         [host addSubview:_kb];
@@ -257,6 +268,27 @@ static NSString *TabIcon(NSInteger m) {
     [_sysKb removeFromSuperview];
     _sill = nil; _sillBar = nil; _sysKb = nil;
     _kb = nil; _trackpad = nil; _gamepad = nil; _deck = nil; _instruments = nil; _zoom = nil; _prefs = nil;
+}
+
+// The tabs on offer changed (the external screen came or went, or the phone was folded): build the
+// bar again, and leave the full keyboard if it is no longer on offer.
+- (void)refreshTabs {
+    if ([[self tabModes] isEqualToArray:_tabsShown]) return;
+    [_control removeFromSuperview];
+    _control = nil;
+    if (_mode == 12 && ![_vc paneFullKeyboardAvailable]) { [self removeViews]; _mode = 0; }
+    else if (_kb != nil || _gamepad || _deck || _instruments || _zoom || _prefs || _sill || _sysKb) {
+        // keep the chosen view; only the bar is new
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSNumber *m in [self tabModes]) [items addObject:[SVGIcon imageNamed:TabIcon(m.integerValue) pointSize:26]];
+        [self makeControl:items];
+        NSUInteger tab = [[self tabModes] indexOfObject:@(_mode)];
+        _control.selectedSegmentIndex = tab == NSNotFound ? UISegmentedControlNoSegment : (NSInteger)tab;
+        [_vc.view setNeedsLayout];
+        return;
+    }
+    [self install];
+    [_vc.view setNeedsLayout];
 }
 
 - (void)remove {
@@ -360,6 +392,7 @@ static NSString *TabIcon(NSInteger m) {
     BOOL _laptopMode;
     CompanionPane *_bottomPane;   // below the stream (or the fold)
     CompanionPane *_topPane;      // where the stream was, while it is on an external screen
+    BOOL _fullKeyboard;           // the full keyboard tab: one pane over the whole phone, in landscape
     BOOL _halfFolded;     // hinge partly open
     BOOL _manualLaptop;   // the toggle button, for phones without a hinge
     AVPictureInPictureController *_pip;
@@ -425,6 +458,7 @@ static NSString *TabIcon(NSInteger m) {
         _topPane = nil;
         gLastStream = CGRectZero;      // force the phone layout to place it again
     }
+    [self fullKeyboardAvailabilityChanged];
     [self.view setNeedsLayout];
 }
 
@@ -738,7 +772,7 @@ static NSString *TabIcon(NSInteger m) {
     CGRect streamRect, pane;
     [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
     [_bottomPane layoutInRect:pane full:full bottom:YES];
-    if (_extAttached) {
+    if (_extAttached && !_fullKeyboard) {
         // the stream's own place above the fold holds a second pane while the stream is elsewhere
         if (_topPane == nil) {
             NSInteger topMode = [self paneIsSill] ? 10 : ([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 8 : 4);
@@ -756,6 +790,13 @@ static NSString *TabIcon(NSInteger m) {
 - (void)laptopSplitOfBounds:(CGRect)full stream:(CGRect *)stream pane:(CGRect *)pane {
     gRot = NO;
     gHalf = 0; // no 180 flip: the screen itself is upside-down portrait
+    if (_fullKeyboard) {
+        // the stream is on the external screen and one pane has the whole phone, inside the safe area
+        UIEdgeInsets in = self.view.safeAreaInsets;
+        *stream = CGRectZero;
+        *pane = CGRectMake(in.left, in.top, full.size.width - in.left - in.right, full.size.height - in.top);
+        return;
+    }
     CGFloat half = floor(full.size.height / 2);
     *stream = CGRectMake(0, 0, full.size.width, half);
     *pane = CGRectMake(0, half, full.size.width, full.size.height - half);
@@ -788,6 +829,14 @@ static NSString *TabIcon(NSInteger m) {
 
 // A pane chose a mode: if the other pane has something that can only be in one place, move it on.
 - (void)paneModeChosen:(CompanionPane *)pane {
+    if (pane.mode == 12) {
+        // the full keyboard takes the whole phone: it lives in the bottom pane, and the top one goes
+        if (pane == _topPane) [_bottomPane chooseMode:12];
+        [_topPane remove]; _topPane = nil;
+        [self setFullKeyboard:YES];
+        return;
+    }
+    if (_fullKeyboard && pane == _bottomPane) [self setFullKeyboard:NO];   // the top pane comes back at the next layout
     CompanionPane *other = pane == _bottomPane ? _topPane : _bottomPane;
     if (other != nil && [CompanionPane mode:pane.mode conflictsWith:other.mode]) {
         [other chooseMode:pane.mode == 4 ? 8 : 4];
@@ -800,6 +849,24 @@ static NSString *TabIcon(NSInteger m) {
 - (NSString *)paneHost { return self.streamConfig.host; }
 - (SillSession *)paneSillSession { return _sillSession; }
 - (BOOL)paneIsSill { return self.streamConfig.sillMac != nil; }
+- (BOOL)paneFullKeyboardAvailable { return _extAttached && !_halfFolded; }
+
+- (void)setFullKeyboard:(BOOL)on {
+    if (on == _fullKeyboard) return;
+    _fullKeyboard = on;
+    [self applyLaptopOrientation];
+    [self.view setNeedsLayout];
+}
+
+// The external screen came or went, or the fold changed: offer the full keyboard tab only when it fits
+- (void)fullKeyboardAvailabilityChanged {
+    if (_fullKeyboard && ![self paneFullKeyboardAvailable]) {
+        [_bottomPane chooseMode:0];
+        [self setFullKeyboard:NO];
+    }
+    [_bottomPane refreshTabs];
+    [_topPane refreshTabs];
+}
 
 - (void)toggleLaptopMode {
     _manualLaptop = !_manualLaptop;
@@ -822,6 +889,7 @@ static NSString *TabIcon(NSInteger m) {
     _foldVotes = 0;
     _foldCandidate = 0;
     [self watchFoldGravity:folded];
+    [self fullKeyboardAvailabilityChanged];
     [self applyLaptopOrientation];
     [self updateBottomHalf];
 }
@@ -846,6 +914,7 @@ static NSString *TabIcon(NSInteger m) {
 // Half-folded: either portrait, so the fold runs across. Otherwise any way round; in portrait the
 // companion goes below the stream. The lock button holds whichever way it is now.
 - (UIInterfaceOrientationMask)allowedOrientations {
+    if (_fullKeyboard) return UIInterfaceOrientationMaskLandscape;
     if (_orientationLock != 0) return _orientationLock;
     if (_halfFolded) return _foldedPortrait != 0 ? _foldedPortrait : UIInterfaceOrientationMaskPortraitUpsideDown;
     return UIInterfaceOrientationMaskAll;
