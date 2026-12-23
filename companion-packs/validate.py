@@ -143,7 +143,7 @@ def _strings(x, where):
 
 _BRACES = re.compile(r"\{([^{}]*)\}")
 _PLACE = re.compile(r"^\s*(\.|\.?[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)*)\s*(\|[a-z0-9]+)?$")
-FORMATS = {"text", "int", "fixed1", "pct", "coords", "money", "duration"}
+FORMATS = {"text", "int", "fixed1", "pct", "coords", "money", "duration", "onoff"}
 
 
 def _narrow(scope, node):

@@ -98,7 +98,7 @@
           "action": {"do": "device", "op": "copyLogs"}}
        ]},
        {"kind": "grid", "rows": 4, "items": [],
-        "repeat": {"each": "plugins", "max": 28, "item": {"w": "readout", "label": "{.n}", "text": "{.on}", "tone": "dim"}}}
+        "repeat": {"each": "plugins", "max": 28, "item": {"w": "readout", "label": "{.n}", "text": "{.on|onoff}", "tone": "dim"}}}
      ]}
   ]
 }

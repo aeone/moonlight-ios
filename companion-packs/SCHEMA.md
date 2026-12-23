@@ -118,7 +118,8 @@ some pages have. A view reads UI values through its `params` (WoW's bags view: `
   `.name` reads the current repeated element; `.` is the element itself.
 - A template is text with `{path}` or `{path|format}` inside: `"Bags {bags.used}/{bags.total}"`.
   A missing value is empty. Formats: `text`, `int` (thousands separators), `fixed1`, `pct` (0.5 →
-  50%), `coords` (0.4512 → 45.1), `money` (copper → `12g 3s 4c`), `duration` (seconds → `1h 2m`).
+  50%), `coords` (0.4512 → 45.1), `money` (copper → `12g 3s 4c`), `duration` (seconds → `1h 2m`),
+  `onoff` (true → `on`, false → `off`; a missing value is still empty).
 - In an action, a field that is exactly one `{path}` keeps the value's type (a number stays a
   number); other strings are templates.
 - A cond is `"path"` (true when the value is truthy; an empty list is false), `"!path"`, or

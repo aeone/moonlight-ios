@@ -166,7 +166,7 @@ function cond(c, item) {
 }
 const FMT = {
   text: v => String(v), int: v => nf(v), fixed1: v => Number(v).toFixed(1), pct: v => Math.round(v * 100) + '%',
-  coords: v => (v * 100).toFixed(1), duration: v => dur(v),
+  coords: v => (v * 100).toFixed(1), duration: v => dur(v), onoff: v => (v === true || v === 'true' || v === 1) ? 'on' : 'off',
   money: v => { const m = +v || 0, g = Math.floor(m / 10000), s = Math.floor((m % 10000) / 100), c = m % 100;
     return (g ? nf(g) + 'g ' : '') + (g || s ? s + 's ' : '') + c + 'c'; },
 };

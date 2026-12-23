@@ -133,7 +133,7 @@
                         "action": {"$ref": "#/$defs/action"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}}
       ]
     },
-    "format": {"enum": ["text", "int", "fixed1", "pct", "coords", "money", "duration"]},
+    "format": {"enum": ["text", "int", "fixed1", "pct", "coords", "money", "duration", "onoff"]},
     "action": {
       "oneOf": [
         {"type": "object", "required": ["do", "keys"], "additionalProperties": false,
