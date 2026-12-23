@@ -73,6 +73,7 @@ static int gLastRot;
 - (BOOL)paneIsSill;
 - (BOOL)paneFullKeyboardAvailable;
 - (void)place:(UIView *)v rect:(CGRect)r;
+- (CGRect)paneBarRect:(CGRect)r;
 - (void)paneModeChosen:(id)pane;
 @end
 
@@ -320,7 +321,7 @@ static NSString *TabIcon(NSInteger m) {
     CGFloat bottomH = pane.size.height - (bottom && !gRot && !gHalf && CGRectGetMaxY(pane) >= full.size.height - 1 ? MIN(vc.view.safeAreaInsets.bottom, 8) : 0);
     // Slim bar at the top of the pane holds the mode switcher
     CGFloat barH = 38;
-    [vc place:_control rect:CGRectMake(px + 8, top + 3, w - 16, 32)];
+    [vc place:_control rect:[vc paneBarRect:CGRectMake(px + 8, top + 3, w - 16, 32)]];
     [vc.view bringSubviewToFront:_control];
     top += barH;
     bottomH -= barH;
@@ -340,7 +341,7 @@ static NSString *TabIcon(NSInteger m) {
     CGFloat trackW = w >= 700 ? floor(w * 0.28) : w;
     BOOL side = w >= 700;
     CGFloat kbW = side ? w - trackW : w;
-    CGFloat kbH = side ? bottomH : floor(bottomH * 0.6);
+    CGFloat kbH = side ? bottomH : MIN(floor(bottomH * 0.6), 300);   // a tall pane gives the rest to the trackpad
     // A Mac's four buttons go in a column left of the trackpad, taken from its width
     CGFloat barW = _sillBar != nil ? 64 : 0;
     if (side && barW > 0) { kbW -= barW; trackW += barW; }
@@ -393,6 +394,7 @@ static NSString *TabIcon(NSInteger m) {
     CompanionPane *_bottomPane;   // below the stream (or the fold)
     CompanionPane *_topPane;      // where the stream was, while it is on an external screen
     BOOL _fullKeyboard;           // the full keyboard tab: one pane over the whole phone, in landscape
+    BOOL _companionOnly;          // the stream is not shown on the phone: the companion has the screen
     BOOL _halfFolded;     // hinge partly open
     BOOL _manualLaptop;   // the toggle button, for phones without a hinge
     AVPictureInPictureController *_pip;
@@ -400,6 +402,7 @@ static NSString *TabIcon(NSInteger m) {
     NSTimer *_pipGuardTimer;
     UIButton *_laptopButton;
     UIButton *_lockButton;
+    UIButton *_companionButton;   // hides and shows the stream
     UIInterfaceOrientationMask _orientationLock;   // 0: turns freely
     // Half-folded: which portrait, read from gravity (UIKit's own guess misses one of the poses)
     CMMotionManager *_foldMotion;
@@ -500,6 +503,11 @@ static NSString *TabIcon(NSInteger m) {
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     
     _settings = [[[DataManager alloc] init] getSettings];
+#if !TARGET_OS_TV
+    // Settings tab > Stream: start with the stream hidden and the companion on the whole screen
+    _companionOnly = [[NSUserDefaults standardUserDefaults] boolForKey:@"CompanionOnlyAtStart"];
+    [VideoDecoderRenderer setPresenting:!_companionOnly];
+#endif
     
     _stageLabel = [[UILabel alloc] init];
     [_stageLabel setUserInteractionEnabled:NO];
@@ -580,6 +588,8 @@ static NSString *TabIcon(NSInteger m) {
         _stageLabel.text = @"(laptop view preview: no stream)";
         [_stageLabel sizeToFit];
         [self toggleLaptopMode];
+        // -previewLandscape: held in landscape, for simulator screenshots
+        if ([[NSProcessInfo processInfo].arguments containsObject:@"-previewLandscape"]) _orientationLock = UIInterfaceOrientationMaskLandscapeRight;
     }
     else
 #endif
@@ -693,7 +703,16 @@ static NSString *TabIcon(NSInteger m) {
     }
 #endif
     BOOL rot = gRot && _laptopMode;
-    if (_extAttached) {
+    BOOL hidden = NO;
+#if !TARGET_OS_TV
+    // Companion only: the stream keeps its size and place (and its resolution), it is just not shown
+    hidden = [self streamHiddenOnPhone];
+    (_scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView).hidden = hidden;
+#endif
+    if (hidden) {
+        // not shown: left where it was, placed again when it comes back
+    }
+    else if (_extAttached) {
         UIView *host = ExternalDisplayHostView();
         UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
         if (host != nil) {
@@ -718,8 +737,10 @@ static NSString *TabIcon(NSInteger m) {
     }
 
 #if !TARGET_OS_TV
-    [_sillSession setViewSize:(_extAttached && ExternalDisplayHostView() != nil) ? ExternalDisplayHostView().bounds.size : bounds.size];
+    if (!hidden) [_sillSession setViewSize:(_extAttached && ExternalDisplayHostView() != nil) ? ExternalDisplayHostView().bounds.size : bounds.size];
 #endif
+    // the start-up labels belong to the stream: not over the companion's keys
+    _stageLabel.alpha = _spinner.alpha = _tipLabel.alpha = hidden ? 0 : 1;
     _stageLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
     _spinner.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
     _tipLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height * 0.9);
@@ -765,6 +786,16 @@ static NSString *TabIcon(NSInteger m) {
     CGFloat lockX = full.size.width - 44 - self.view.safeAreaInsets.right - (_laptopButton.hidden ? 0 : 44);
     _lockButton.frame = CGRectMake(lockX, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_lockButton];
+    if (_companionButton == nil) {
+        _companionButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _companionButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        _companionButton.layer.cornerRadius = 16;
+        [_companionButton addTarget:self action:@selector(toggleCompanionOnly) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:_companionButton];
+        [self updateCompanionButton];
+    }
+    _companionButton.frame = CGRectMake(lockX - 44, self.view.safeAreaInsets.top + 6, 36, 32);
+    [self.view bringSubviewToFront:_companionButton];
 
     if (!_laptopMode || _bottomPane == nil) {
         return;
@@ -772,8 +803,10 @@ static NSString *TabIcon(NSInteger m) {
     CGRect streamRect, pane;
     [self laptopSplitOfBounds:full stream:&streamRect pane:&pane];
     [_bottomPane layoutInRect:pane full:full bottom:YES];
-    if (_extAttached && !_fullKeyboard) {
-        // the stream's own place above the fold holds a second pane while the stream is elsewhere
+    BOOL wantTop = (_extAttached || _companionOnly) && !_fullKeyboard && ![self companionFillsPhone];
+    if (!wantTop && _topPane != nil) { [_topPane remove]; _topPane = nil; }
+    if (wantTop) {
+        // the stream's own place above the fold holds a second pane while the stream is elsewhere (or hidden)
         if (_topPane == nil) {
             NSInteger topMode = [self paneIsSill] ? 10 : ([CompanionPane mode:4 conflictsWith:_bottomPane.mode] ? 8 : 4);
             _topPane = [[CompanionPane alloc] initWithController:self mode:topMode];
@@ -790,8 +823,8 @@ static NSString *TabIcon(NSInteger m) {
 - (void)laptopSplitOfBounds:(CGRect)full stream:(CGRect *)stream pane:(CGRect *)pane {
     gRot = NO;
     gHalf = 0; // no 180 flip: the screen itself is upside-down portrait
-    if (_fullKeyboard) {
-        // the stream is on the external screen and one pane has the whole phone, inside the safe area
+    if (_fullKeyboard || [self companionFillsPhone]) {
+        // the stream is on the external screen (or hidden) and one pane has the whole phone, inside the safe area
         UIEdgeInsets in = self.view.safeAreaInsets;
         *stream = CGRectZero;
         *pane = CGRectMake(in.left, in.top, full.size.width - in.left - in.right, full.size.height - in.top);
@@ -851,6 +884,51 @@ static NSString *TabIcon(NSInteger m) {
 - (BOOL)paneIsSill { return self.streamConfig.sillMac != nil; }
 - (BOOL)paneFullKeyboardAvailable { return _extAttached && !_halfFolded; }
 
+// The floating buttons (lock, show/hide stream, laptop) sit at the top right: a pane's tab bar up
+// there stops short of them
+- (CGRect)paneBarRect:(CGRect)r {
+    if (gRot && _laptopMode) return r;   // drawn turned: the bar is along a side, clear of the buttons
+    UIButton *buttons[] = { _companionButton, _lockButton, _laptopButton };
+    for (int i = 0; i < 3; i++) {
+        UIButton *b = buttons[i];
+        if (b == nil || b.hidden || !CGRectIntersectsRect(CGRectInset(b.frame, 0, -2), r)) continue;
+        r.size.width = MAX(0, MIN(r.size.width, CGRectGetMinX(b.frame) - 6 - r.origin.x));
+    }
+    return r;
+}
+
+// Companion only: the stream stays connected (keys, gamepad and pages still go through it) but the
+// phone doesn't show it. Unfolded, one pane takes the whole screen; half folded, a pane goes on each
+// side of the fold, as when the stream is on an external screen. An external screen keeps showing it.
+- (BOOL)streamHiddenOnPhone { return _companionOnly && !_extAttached && _laptopMode; }
+- (BOOL)companionFillsPhone { return _companionOnly && !_halfFolded; }
+
+- (void)toggleCompanionOnly {
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self setCompanionOnly:!_companionOnly];
+}
+
+- (void)setCompanionOnly:(BOOL)on {
+    if (on == _companionOnly) return;
+    _companionOnly = on;
+    Log(LOG_I, @"Companion only: %@", on ? @"the stream is hidden" : @"the stream is shown");
+    [VideoDecoderRenderer setPresenting:!on];
+    if (!on && _streamMan != nil) LiRequestIdrFrame();   // the stream's layer starts again from a full frame
+    _pip.canStartPictureInPictureAutomaticallyFromInline = !on;   // nothing to show in a picture
+    [self updateCompanionButton];
+    [self updateBottomHalf];
+    [self.view setNeedsLayout];
+}
+
+- (void)updateCompanionButton {
+    BOOL on = _companionOnly;
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+    [_companionButton setImage:[UIImage systemImageNamed:(on ? @"eye" : @"eye.slash") withConfiguration:config] forState:UIControlStateNormal];
+    _companionButton.tintColor = on ? [UIColor systemYellowColor] : [UIColor whiteColor];
+    _companionButton.alpha = on ? 0.9 : 0.55;
+    _companionButton.accessibilityLabel = on ? @"Show the stream" : @"Hide the stream (companion only)";
+}
+
 - (void)setFullKeyboard:(BOOL)on {
     if (on == _fullKeyboard) return;
     _fullKeyboard = on;
@@ -877,7 +955,7 @@ static NSString *TabIcon(NSInteger m) {
 // is portrait, or the manual button is on.
 - (void)updateBottomHalf {
     BOOL portrait = self.view.bounds.size.height > self.view.bounds.size.width;
-    [self setLaptopMode:_halfFolded || portrait || _manualLaptop || _extAttached];
+    [self setLaptopMode:_halfFolded || portrait || _manualLaptop || _extAttached || _companionOnly];
 }
 
 - (void)setHalfFolded:(BOOL)folded {
@@ -1565,7 +1643,7 @@ static NSString *TabIcon(NSInteger m) {
     AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:(AVSampleBufferDisplayLayer *)layer playbackDelegate:self];
     _pip = [[AVPictureInPictureController alloc] initWithContentSource:source];
     _pip.delegate = self;
-    _pip.canStartPictureInPictureAutomaticallyFromInline = YES;
+    _pip.canStartPictureInPictureAutomaticallyFromInline = !_companionOnly;
     _pip.requiresLinearPlayback = YES;
     Log(LOG_I, @"Picture in picture ready");
 }

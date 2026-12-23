@@ -274,6 +274,10 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
         if (saved.length) [_rows addObject:[self button:@"Use the default" action:@selector(useDefault:) tag:i]];
         i++;
     }
+    [_rows addObject:[self label:@"Stream" size:15 color:fg bold:YES]];
+    [_rows addObject:[self label:@"The eye button at the top right hides the stream and gives the companion the whole screen; it stays connected, so keys and pages still work. Tap it again to show the stream." size:13 color:dim bold:NO]];
+    BOOL hiddenAtStart = [[NSUserDefaults standardUserDefaults] boolForKey:@"CompanionOnlyAtStart"];
+    [_rows addObject:[self button:hiddenAtStart ? @"Start with the stream hidden: On" : @"Start with the stream hidden: Off" action:@selector(toggleCompanionOnlyAtStart) tag:0]];
     [_rows addObject:[self label:@"Deck" size:15 color:fg bold:YES]];
     BOOL edited = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"DeckOverrides"].count > 0;
     [_rows addObject:[self label:edited ? @"Some buttons have been renamed or rebound (pencil on the Deck tab)." : @"Buttons are at their defaults." size:13 color:dim bold:NO]];
@@ -309,6 +313,12 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
 
 - (void)useDefault:(UIButton *)b {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:SettingsPages()[b.tag][@"key"]];
+    [self rebuild];
+}
+
+- (void)toggleCompanionOnlyAtStart {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setBool:![d boolForKey:@"CompanionOnlyAtStart"] forKey:@"CompanionOnlyAtStart"];
     [self rebuild];
 }
 

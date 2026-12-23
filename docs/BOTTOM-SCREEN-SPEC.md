@@ -26,6 +26,18 @@ Bottom half has a mode row (`UISegmentedControl` with custom SVG icons, `SVGIcon
 | 4 | WoW companion | same `InstrumentsView` class, `http://<streamhost>:8744/` (key `WowCompanionURL`), falls back to 100.117.150.48 |
 | 5 | zoom + minimap | `ZoomView`; 2nd display layer fed from the decoder |
 
+**Companion only** (not a tab: a layout that works with every tab). The eye button at the top right,
+beside the rotation lock, hides the stream on the phone and gives the companion the whole screen:
+one pane over the safe area (about twice its usual height in portrait, the full screen in landscape).
+Half folded, it puts a pane on each side of the fold instead, as when the stream is on an external
+screen. The stream stays connected and keeps its resolution and bitrate, so keys, gamepad, WoW, the
+Star Citizen page and its input bridge all still go through it; audio is unchanged. While hidden the
+stream's video layer is given no frames (`+[VideoDecoderRenderer setPresenting:]`; the zoom tab's
+minimap still gets them), so nothing is decoded or drawn for it; showing it again asks the host for a
+full frame. Picture in picture doesn't start by itself while it is on. Tap the eye (yellow while on)
+again to show the stream. Settings tab > Stream > "Start with the stream hidden" (`CompanionOnlyAtStart`)
+starts each stream this way. An external screen keeps showing the stream.
+
 WoW helper: `wow-helper/wow_helper.py`, runs on Freyia (`C:\Users\Ryielle\wow_helper.py`, scheduled task
 "WoW companion helper", firewall rule "WoW companion helper 8744", port 8744, binds 0.0.0.0).
 It tails `D:\Games\World of Warcraft\_forever_\Logs\General.log`, reassembles `WCB1` multi-part lines

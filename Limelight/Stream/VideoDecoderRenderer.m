@@ -20,6 +20,8 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
                               int write_seq_header);
 
 static __weak AVSampleBufferDisplayLayer *gMirrorLayer;
+static BOOL gNotPresenting;     // the stream's layer gets no frames
+static BOOL gWaitForIdr;        // presenting again: skip frames until a full one
 
 @implementation VideoDecoderRenderer {
     StreamView* _view;
@@ -40,6 +42,11 @@ static __weak AVSampleBufferDisplayLayer *gMirrorLayer;
 
 + (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer { gMirrorLayer = layer; }
 + (AVSampleBufferDisplayLayer *)mirrorLayer { return gMirrorLayer; }
++ (void)setPresenting:(BOOL)presenting {
+    if (presenting == !gNotPresenting) return;
+    gNotPresenting = !presenting;
+    if (presenting) gWaitForIdr = YES;
+}
 
 - (void)reinitializeDisplayLayer
 {
@@ -627,8 +634,9 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         return DR_NEED_IDR;
     }
 
-    // Enqueue the next frame
-    [self->displayLayer enqueueSampleBuffer:sampleBuffer];
+    // Enqueue the next frame (not while the stream is hidden; after that, from the next full frame)
+    if (gWaitForIdr && du->frameType == FRAME_TYPE_IDR) gWaitForIdr = NO;
+    if (!gNotPresenting && !gWaitForIdr) [self->displayLayer enqueueSampleBuffer:sampleBuffer];
     AVSampleBufferDisplayLayer *mirror = gMirrorLayer;
     if (mirror != nil) {
         if (mirror.status == AVQueuedSampleBufferRenderingStatusFailed) [mirror flush];

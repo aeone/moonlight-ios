@@ -23,6 +23,10 @@
 // A second layer that gets every frame too (the zoom mode's minimap); pass nil to stop
 + (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer;
 + (AVSampleBufferDisplayLayer *)mirrorLayer;
+// NO: frames still arrive (and still go to the mirror layer) but are not given to the stream's own
+// layer, so nothing is decoded for it (the companion-only layout, the stream hidden). Back to YES, the
+// layer waits for the next full frame; the caller asks the host for one.
++ (void)setPresenting:(BOOL)presenting;
 
 - (int)submitDecodeBuffer:(unsigned char *)data length:(int)length bufferType:(int)bufferType decodeUnit:(PDECODE_UNIT)du;
 
