@@ -1,5 +1,9 @@
 /* WoW companion — bottom-screen web pane. Talks to wow_helper.py:
-   /state.json (merged snapshot, 1 s poll), /health (10 s poll), /icon/<fileDataID>.jpg.
+   /state.json (merged snapshot, 1 s poll), /health (10 s poll), /icon/<fileDataID>.jpg,
+   /packs/wow.json (the companion pack: pages, fixed choices, texts, taps; re-read with /health).
+   The page is drawn from the pack (companion-packs/SCHEMA.md): its generic sections and widgets
+   here, and the views it names (wow.map, wow.bags, ...) by the render functions below.
+   Without the helper's pack it uses the bundled copy (pack-wow.js, from companion-packs/bundle.py).
    Taps go through the app's input bridge: window.bridge.tap(JSON string) — the page never
    clicks the game itself (spec 4.2). Without a bridge, taps are inert.
    Layout is responsive from ~340 px (centre column between gamepad halves) to ~700 px. */
@@ -20,8 +24,11 @@ const nf = n => Number(n).toLocaleString('en-US');
 let S = null, H = null, tab = 'map', fetchErr = null, fetchedAt = 0;
 window.__wcState = () => S;   // test hook
 // UI state that survives the 1 s re-render
-const UI = {bagSort: (() => { try { return localStorage.getItem('wc.bagsort') || 'slots'; } catch (_) { return 'slots'; } })(), bag: null, eq: null, coll: {rep: 1, sk: 1, cur: 1}, q: {zone: null, id: null},
-            chat: {sub: 'all', stick: true, seen: 0}, soc: {sub: 'friends', off: {}}, au: {}, hide: {}};
+const UI = {bag: null, eq: null, coll: {rep: 1, sk: 1, cur: 1}, q: {zone: null, id: null},
+            chat: {stick: true, seen: 0}, soc: {off: {}}, au: {}, hide: {}};
+// the pack's UI values (segmented choices, the chat sub-tab), by their `ui` key; `ui.<key>` in bindings
+const UIS = {};
+const uiv = k => UIS[k];
 
 // Only touch the DOM when the markup really changed (keeps scroll, selection and image loads calm).
 function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; return true; } return false; }
@@ -56,41 +63,208 @@ async function pollState() {
   try {
     const r = await fetch('state.json', {cache:'no-store'});
     S = await r.json(); fetchErr = null; fetchedAt = Date.now();
+    const b = S && S.bags;      // a helper older than packs sends no bags.used
+    if (b && b.used == null && Number.isInteger(b.total) && Number.isInteger(b.free)) b.used = b.total - b.free;
   } catch (x) { fetchErr = x; }
   renderTop(); renderTab();
 }
 async function pollHealth() {
   try { H = await (await fetch('health', {cache:'no-store'})).json(); } catch (x) { H = null; }
   renderTop();
+  loadPack();
 }
-pollState(); pollHealth();
-setInterval(pollState, 1000);
-setInterval(pollHealth, 10000);
+
+// ---------------------------------------------------------------- the pack (companion-packs/packs/wow.json)
+// Read from the helper (so an edit there shows at the next /health poll), else the bundled copy.
+let PACK = null, packText = null, TABS = [];
+const PAGES = new Map();
+const packOk = p => !!(p && p.schema === 1 && Array.isArray(p.pages) && p.pages.length &&
+  p.pages.every(g => g && typeof g.id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(g.id) && Array.isArray(g.sections)));
+async function loadPack() {
+  let txt = null, p = null;
+  try {
+    const ac = window.AbortController ? new AbortController() : null, to = ac && setTimeout(() => ac.abort(), 4000);
+    const r = await fetch('packs/wow.json', {cache: 'no-store', signal: ac ? ac.signal : undefined});
+    if (r.ok) { txt = await r.text(); p = JSON.parse(txt); }
+    clearTimeout(to);
+  } catch (_) { p = null; }
+  if (!packOk(p)) { if (PACK) return; p = (window.WC_PACKS || {}).wow; txt = 'bundled'; }
+  if (!packOk(p) || txt === packText) return;
+  packText = txt; applyPack(p);
+}
+// (Re)build the tab strip and one <section> per page; keeps the open tab when the new pack still has it.
+function applyPack(p) {
+  PACK = p; PAGES.clear(); TABS = p.pages.map(g => g.id);
+  const ly = (p.data && p.data.layers) || [];
+  LAYERS = ly.map(x => x.k); LAYER_NAME = Object.fromEntries(ly.map(x => [x.k, x.label]));
+  for (const g of p.pages) PAGES.set(g.id, g);
+  for (const g of p.pages) for (const s of g.sections) for (const w of (s.items || [])) if (w.w === 'segmented') uiInit(w.ui, w.default || w.options[0].v, w.persist);
+  for (const g of p.pages) for (const s of g.sections) if (s.view === 'wow.chat' && s.params && s.params.ui) uiInit(s.params.ui, (s.params.subs || [{v: 'all'}])[0].v);
+  if (!PAGES.has(tab)) tab = TABS[0];
+  const tb = $('#tabs');
+  tb.innerHTML = p.pages.map(g => `<button data-t="${e(g.id)}"${g.id === tab ? ' class="on"' : ''}>${e(g.label)}</button>`).join('');
+  tb.querySelectorAll('button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+  $('main').innerHTML = p.pages.map(g => `<section id="t-${e(g.id)}"${g.id === tab ? '' : ' hidden'}></section>`).join('');
+  renderTop(); renderTab();
+}
+function uiInit(k, def, persist) {
+  if (k in UIS) return;
+  let v = def;
+  if (persist) try { v = localStorage.getItem(persist) || def; } catch (_) {}
+  UIS[k] = v;
+}
+const pageSections = () => (PAGES.get(tab) || {sections: []}).sections;
+const pageHas = view => pageSections().some(s => s.view === view);
+function segFor(k) {
+  for (const g of (PACK ? PACK.pages : [])) for (const s of g.sections) for (const w of (s.items || [])) if (w.w === 'segmented' && w.ui === k) return w;
+  return null;
+}
+
+// ---- bindings: "a.b.0.c" in state.json, "health.x" in /health, "ui.k" a UI value, ".x" in the repeated item
+function get(path, item) {
+  if (path == null) return undefined;
+  if (path === '.') return item;
+  let cur, parts;
+  if (path[0] === '.') { cur = item; parts = path.slice(1).split('.'); }
+  else {
+    parts = path.split('.');
+    if (parts[0] === 'ui') { cur = UIS; parts.shift(); }
+    else if (parts[0] === 'health') { cur = H; parts.shift(); }
+    else cur = S;
+  }
+  for (const k of parts) { if (cur == null) return undefined; cur = cur[k]; }
+  return cur;
+}
+function cond(c, item) {
+  if (c == null) return true;
+  if (typeof c === 'object') return get(c.bind, item) == fill(c.eq, item);   // loose: "3" equals 3
+  const neg = c[0] === '!', v = get(neg ? c.slice(1) : c, item);
+  const t = Array.isArray(v) ? v.length > 0 : !!v;
+  return neg ? !t : t;
+}
+const FMT = {
+  text: v => String(v), int: v => nf(v), fixed1: v => Number(v).toFixed(1), pct: v => Math.round(v * 100) + '%',
+  coords: v => (v * 100).toFixed(1), duration: v => dur(v),
+  money: v => { const m = +v || 0, g = Math.floor(m / 10000), s = Math.floor((m % 10000) / 100), c = m % 100;
+    return (g ? nf(g) + 'g ' : '') + (g || s ? s + 's ' : '') + c + 'c'; },
+};
+const fmtVal = (v, f) => v == null || v === '' ? '' : (FMT[f] || FMT.text)(v);
+// "{path}" or "{path|format}" placeholders; missing values are empty
+const tpl = (s, item) => String(s ?? '').replace(/\{([^{}|]+)(?:\|([a-z0-9]+))?\}/g, (_, p, f) => fmtVal(get(p.trim(), item), f));
+// an action's fields: a string that is exactly one "{path}" keeps the value's type, others are templates
+function fill(x, item) {
+  if (typeof x === 'string') { const m = /^\{([^{}|]+)\}$/.exec(x); return m ? get(m[1].trim(), item) : tpl(x, item); }
+  if (Array.isArray(x)) return x.map(y => fill(y, item));
+  if (x && typeof x === 'object') { const o = {}; for (const k in x) o[k] = fill(x[k], item); return o; }
+  return x;
+}
+function runAction(a, item) {
+  if (!a) return;
+  if (a.do === 'bridge') bridgeTap(fill(a.tap, item));
+  else if (a.do === 'key') bridgeTap({t: 'key', keys: a.keys, holdMs: a.holdMs || 0});      // the app sends the chord into the game
+  else if (a.do === 'page') { if (PAGES.has(a.page)) showTab(a.page); }
+  else if (a.do === 'ui') Object.assign(UIS, fill(a.set, item));
+  else if (a.do === 'helper') {
+    const b = fill(a.body, item);
+    fetch(fill(a.path, item).replace(/^\//, ''), {method: a.method || 'POST', headers: {'X-Sys': '1', 'X-Helper-Key': window.HELPER_KEY || '', 'Content-Type': 'application/json'},
+      body: (a.method || 'POST') === 'GET' ? undefined : (typeof b === 'string' ? b : JSON.stringify(b ?? {}))}).catch(() => {});
+  }
+}
+
+// ---- generic sections and widgets (the views are the render functions further down)
+let TAPS = [];        // the actions of the buttons drawn in this render, by data-i
+const BLOCK = w => (w.w === 'text' && ['empty', 'note'].includes(w.style)) || (w.w === 'segmented' && w.style === 'subs');
+function widgetHTML(w, item) {
+  if (w.if != null && !cond(w.if, item)) return '';
+  switch (w.w) {
+    case 'text': {
+      const t = e(tpl(w.text, item));
+      return w.style === 'title' ? `<span class="t">${t}</span>` : w.style === 'note' ? `<div class="note">${t}</div>`
+        : w.style === 'empty' ? `<div class="empty">${t}</div>` : w.style === 'hint' ? `<span class="hint">${t}</span>` : `<span>${t}</span>`;
+    }
+    case 'readout': {
+      const v = w.bind != null ? get(w.bind, item) : undefined;
+      const val = w.text != null ? e(tpl(w.text, item)) : w.format === 'money' ? money(+v || 0) : e(fmtVal(v, w.format));
+      return `<span${w.tone && w.tone !== 'normal' ? ` class="${w.tone === 'warn' ? 'bad' : w.tone === 'on' ? 'ok' : w.tone === 'dim' ? 'dim' : 'gold'}"` : ''}>` +
+        (w.label ? `<span class="dim">${e(tpl(w.label, item))}</span> ` : '') + val + '</span>';
+    }
+    case 'bar': {
+      const v = +get(w.value, item) || 0, mx = +get(w.max, item) || 0;
+      return `<div class="pbw">${w.label ? `<span class="dim">${e(tpl(w.label, item))}</span>` : ''}${pbar(mx ? v / mx : 0, w.color || '#9a7a2a', mx ? nf(v) + ' / ' + nf(mx) : '')}</div>`;
+    }
+    case 'segmented': {
+      const cur = UIS[w.ui];
+      const bs = w.options.map(o => `<button class="${cur === o.v ? 'on' : ''}" data-a="${e(w.ui)}" data-v="${e(o.v)}">${e(o.label)}</button>`).join('');
+      return w.style === 'subs' ? `<div class="subs">${bs}</div>` : `<span class="seg">${bs}</span>`;
+    }
+    case 'button': {
+      const on = w.on != null && cond(w.on, item), en = w.enabled == null || cond(w.enabled, item);
+      const i = TAPS.push({a: on && w.actionOn ? w.actionOn : w.action, item}) - 1;
+      const tone = on ? 'on' : en ? (w.tone || 'normal') : 'dim';
+      const sp = w.span ? ` style="grid-column:span ${w.span[0]};grid-row:span ${w.span[1]}"` : '';
+      return `<button class="pbtn t-${tone}"${en ? ` data-a="pack" data-i="${i}"` : ''}${sp}><b>${e(tpl(w.label, item))}</b>` +
+        (w.sub ? `<small>${e(tpl(w.sub, item))}</small>` : '') + '</button>';
+    }
+    case 'stepper': {
+      const v = get(w.bind, item), known = v != null;
+      const mn = +fill(w.min ?? -Infinity, item), mx = +fill(w.max ?? Infinity, item);
+      const dn = TAPS.push({a: w.action, item, value: known && v > mn ? +v - 1 : null}) - 1;
+      const up = TAPS.push({a: w.action, item, value: known && v < mx ? +v + 1 : null}) - 1;
+      return `<div class="pstep"><span class="dim">${e(tpl(w.label, item))}</span><span><button data-a="pack" data-i="${dn}">−</button>` +
+        `<b>${known ? e(v) : '?'}</b><button data-a="pack" data-i="${up}">+</button></span></div>`;
+    }
+  }
+  return '';
+}
+function sectionHTML(s) {
+  if (s.if != null && !cond(s.if)) return '';
+  if (s.kind === 'view') {
+    const v = VIEWS[s.view];
+    return v ? v(s.params || {}, s) : `<div class="empty">this companion page cannot show ${e(s.view)} yet</div>`;
+  }
+  if (s.kind === 'row') {
+    const items = s.items.filter(w => w.if == null || cond(w.if));
+    const h = items.map(w => widgetHTML(w)).join('');
+    return items.length === 1 && BLOCK(items[0]) ? h : h ? `<div class="bar">${h}</div>` : '';
+  }
+  if (s.kind === 'grid') {
+    let h = (s.items || []).map(w => widgetHTML(w)).join('');
+    if (s.repeat) { const arr = get(s.repeat.each); if (Array.isArray(arr)) h += arr.slice(0, s.repeat.max || 200).map(x => widgetHTML(s.repeat.item, x)).join(''); }
+    const cols = s.cols || (PAGES.get(tab).grid || PACK.grid || {}).cols || 7;
+    return (s.title ? `<h2>${e(s.title)}</h2>` : '') + `<div class="pgrid" style="grid-template-columns:repeat(${cols},1fr)">${h}</div>`;
+  }
+  return '';
+}
 
 // ---------------------------------------------------------------- tabs
-const TABS = ['map','bags','char','bar','quests','info','party','social','macros','chat'];
 function showTab(t) {
+  if (!PAGES.has(t)) return;
   tab = t;
   document.querySelectorAll('#tabs button').forEach(x => {
     const on = x.dataset.t === tab; x.classList.toggle('on', on);
     if (on && x.scrollIntoView) x.scrollIntoView({inline: 'nearest', block: 'nearest'});
   });
   for (const id of TABS) document.getElementById('t-' + id).hidden = id !== tab;
-  if (tab === 'chat') { UI.chat.stick = true; }
+  if (pageHas('wow.chat')) { UI.chat.stick = true; }
   $('main').scrollTop = 0;
   renderTab();
 }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+// views that keep their own DOM (a canvas, a scrolled log): they take the page's element and must be its only section
+const OWN = {'wow.map': (el) => renderMap(el), 'wow.chat': (el, p) => renderChat(el, p)};
 function renderTab() {
-  if (!S) return;
-  ({map: renderMap, bags: renderBags, char: renderChar, bar: renderBar,
-    quests: renderQuests, info: renderInfo, party: renderParty, social: renderSocial,
-    macros: renderMacros, chat: renderChat}[tab])();
+  if (!S || !PACK) return;
+  const el = document.getElementById('t-' + tab), secs = pageSections();
+  const own = secs.find(s => s.kind === 'view' && OWN[s.view]);
+  if (own) { OWN[own.view](el, own.params || {}); return; }
+  TAPS = [];
+  setHTML(el, secs.map(sectionHTML).join(''));
 }
 
 // one delegated click handler: every interactive element carries data-a (action) + data-v
 const ACT = {
-  bagsort: v => { UI.bagSort = v; try { localStorage.setItem('wc.bagsort', v); } catch (_) {} },
+  // a pack button or stepper; a stepper's step carries the new value (null: at its limit)
+  pack: (v, a) => { const t = TAPS[+a.dataset.i]; if (!t || t.value === null) return;
+    runAction(t.a, t.value === undefined ? t.item : {...t.item, value: t.value}); },
   bag: v => { UI.bag = UI.bag === v ? null : v; },
   eq: v => { UI.eq = UI.eq === v ? null : v; },
   coll: v => { UI.coll[v] = !UI.coll[v]; },
@@ -99,23 +273,32 @@ const ACT = {
   qopen: (v, a) => { if (a && a.dataset.z != null) UI.q.zone = a.dataset.z; UI.q.id = v; $('main').scrollTop = 0; },
   qroot: () => { UI.q = {zone: null, id: null}; $('main').scrollTop = 0; },
   qback: () => { qBack(); },
-  chsub: v => { UI.chat.sub = v; UI.chat.stick = true; },
   chjump: () => { UI.chat.stick = true; const l = $('#chlog'); if (l) l.scrollTop = l.scrollHeight; const j = $('#chjump'); if (j) j.hidden = true; },
-  socsub: v => { UI.soc.sub = v; $('main').scrollTop = 0; },
   socoff: v => { UI.soc.off[v] = !UI.soc.off[v]; },
-  cell: (v, a) => bridgeTap({t: 'castCell', row: a.dataset.row, p: +a.dataset.p,
-                             cell: +a.dataset.cell, id: +a.dataset.id, k: a.dataset.k}),
+  // a gamepad-layer cell (Actions, Macros): the action is the view's `tap` in the pack
+  cell: (v, a) => { const sec = pageSections().find(s => s.params && s.params.tap);
+    runAction(sec ? sec.params.tap : null, {row: a.dataset.row, p: +a.dataset.p, cell: +a.dataset.cell, id: +a.dataset.id, k: a.dataset.k}); },
 };
+// a segmented choice (or the chat sub-tabs): data-a is its `ui` key, data-v the option
+function setUi(k, v) {
+  UIS[k] = v;
+  const w = segFor(k);
+  if (w && w.persist) try { localStorage.setItem(w.persist, v); } catch (_) {}
+  if (w && w.resetScroll) $('main').scrollTop = 0;
+  if (pageHas('wow.chat')) UI.chat.stick = true;
+}
 document.addEventListener('click', ev => {
   const a = ev.target.closest && ev.target.closest('[data-a]');
-  if (!a || !ACT[a.dataset.a]) return;
-  ACT[a.dataset.a](a.dataset.v, a);
+  if (!a) return;
+  if (ACT[a.dataset.a]) ACT[a.dataset.a](a.dataset.v, a);
+  else if (a.dataset.a in UIS) setUi(a.dataset.a, a.dataset.v);
+  else return;
   renderTab();
 });
 function qBack() { if (UI.q.id != null) UI.q.id = null; else UI.q.zone = null; $('main').scrollTop = 0; }
 // For a hosting app / gamepad "B": returns true if the page consumed it (quest drill-down).
 window.addEventListener('resize', () => { if (typeof renderTab === 'function') renderTab(); });
-window.wcBack = () => { if (tab === 'quests' && (UI.q.zone != null || UI.q.id != null)) { qBack(); renderTab(); return true; } return false; };
+window.wcBack = () => { if (pageHas('wow.quests') && (UI.q.zone != null || UI.q.id != null)) { qBack(); renderTab(); return true; } return false; };
 
 // ---------------------------------------------------------------- top bar
 function renderTop() {
@@ -141,8 +324,8 @@ function renderTop() {
 }
 
 // ---------------------------------------------------------------- map tab
-const LAYERS = ['n','lt','rt','lr','fr','ho','sc'];
-function renderMap() {
+function renderMap(el) {
+  if (!$('#map')) el.innerHTML = '<div id="mapwrap"><canvas id="map"></canvas></div><div id="mapfoot"></div>';
   const cv = $('#map'), wrap = $('#mapwrap');
   const availW = wrap.clientWidth || 340;
   const availH = Math.max(140, window.innerHeight - 62);
@@ -346,12 +529,12 @@ function itemDetail(o) {
 }
 
 // ---------------------------------------------------------------- bags tab
-const TYPE_ORDER = ['Weapon', 'Armor', 'Consumable', 'Quest', 'Container', 'Trade Goods', 'Recipe', 'Reagent', 'Projectile', 'Miscellaneous'];
-function bagMode() { return UI.bagSort === 'type' ? 'type' : 'slots'; }
-function renderBags() {
-  const el = $('#t-bags'), b = S.bags;
-  if (!b) { setHTML(el, '<div class="empty">no bag data yet — enable the WowCompanion core add-on and /reload</div>'); return; }
-  const mny = (S.player && S.player.money) || 0;
+// the pack draws the "Bags n/m · Slots|Type · money" row and the no-data text; this is the detail + grid
+function viewBags(p) {
+  const b = S.bags;
+  if (!b) return '';
+  const TYPE_ORDER = p.typeOrder || [];
+  const bagMode = () => UIS[p.sortUi || 'bagsort'] === 'type' ? 'type' : 'slots';
   const items = b.items || [];
   const keyOf = it => (it.bag ?? 0) + ':' + it.slot;
   const sel = UI.bag ? items.find(i => keyOf(i) === UI.bag) : null;
@@ -386,16 +569,15 @@ function renderBags() {
   grid += '</div>';
   const det = sel ? itemDetail({it: sel, nm: sel.name || ('#' + sel.id), compare: true})
                   : '<div class="detail"><span class="hint">tap an item for details</span></div>';
-  const seg = `<span class="seg"><button class="${bagMode() === 'slots' ? 'on' : ''}" data-a="bagsort" data-v="slots">Slots</button><button class="${bagMode() === 'type' ? 'on' : ''}" data-a="bagsort" data-v="type">Type</button></span>`;
-  setHTML(el, `<div class="bar"><span class="t">Bags ${b.total - b.free}/${b.total}</span>${seg}<span>${money(mny)}</span></div>` + det + grid);
+  return det + grid;
 }
 
 // ---------------------------------------------------------------- character tab
 const SLOT_ORDER = [1,2,3,15,5,4,19,9,10,6,7,8,11,12,13,14,16,17,18,0];
 const SLOT_ABBR = {1:'Hd',2:'Nk',3:'Sh',15:'Bk',5:'Ch',4:'Sr',19:'Tb',9:'Wr',10:'Hn',6:'Wa',7:'Lg',8:'Ft',11:'R1',12:'R2',13:'T1',14:'T2',16:'MH',17:'OH',18:'Rg',0:'Am'};
 const REPCOL = ['','#c0392b','#d9541e','#e08a1e','#d6c43a','#3fae3f','#2fae7a','#3f9fd0','#9b59e0'];
-function renderChar() {
-  const el = $('#t-char'), ch = S.char || {};
+function viewChar() {
+  const ch = S.char || {};
   const who = ch.who || {}, pl = S.player || {};
   const name = who.name || pl.name || '—';
   const cls = who.cls || pl.class || '';
@@ -478,11 +660,12 @@ function renderChar() {
   if (ch.sets && ch.sets.length)
     h += '<h2>Equipment sets</h2><div class="chips">' + ch.sets.map(s => `<span class="chip2">${icn(s.icon, {cls: 'xs', letter: (s.n || '').slice(0, 1)})}<span class="${s.eq ? 'ok' : ''}">${e(s.n)}${s.lost ? ` <span class="bad">−${s.lost}</span>` : ''}</span></span>`).join('') + '</div>';
   if (!S.char) h += '<div class="empty">no character document yet — enable WowCompanionCharacter</div>';
-  setHTML(el, h);
+  return h;
 }
 
 // ---------------------------------------------------------------- action bar tab
-const LAYER_NAME = {n: 'Main', lt: 'Left trigger', rt: 'Right trigger', lr: 'Both triggers', fr: 'Friendly target', ho: 'Hostile target', sc: 'Shortcuts'};
+// the gamepad layers, in order, with their names: the pack's data.layers (set in applyPack)
+let LAYERS = [], LAYER_NAME = {};
 // one tappable gamepad-layer cell (shared by Actions and Macros): carries the bridge.tap contract
 function cellHTML(k, j, b, s, gNow) {
   b = b || {}; s = s || {};
@@ -509,11 +692,10 @@ function cellHTML(k, j, b, s, gNow) {
   const tapAttr = b.c >= 0 ? ` data-a="cell" data-row="${k}" data-p="${b.p ?? (j + 1)}" data-cell="${b.c}" data-id="${b.id || ''}" data-k="${e(b.k || '')}"` : '';
   return `<span${tapAttr} title="${e(b.n || b.fx || b.k || '')}">` + icn(b.i, {cls, letter: label.slice(0, 7), inner: sweep + cdt}) + '</span>';
 }
-function renderBar() {
-  const el = $('#t-bar');
+function viewActions() {
   const ab = S.actionbar || {};
   const hud = ab.hud, hudS = ab.hudS, slots = ab.slots;
-  if (!hud && !hudS && !slots) { setHTML(el, '<div class="empty">no action bar data yet — enable the WowCompanion core add-on and /reload</div>'); return; }
+  if (!hud && !hudS && !slots) return '<div class="empty">no action bar data yet — enable the WowCompanion core add-on and /reload</div>';
   const gNow = gameNow();
   let h = '';
   const cs = hudS && hudS.cs;
@@ -558,14 +740,13 @@ function renderBar() {
     for (let j = 0; j < cells.length; j++) h += cellHTML(k, j, cells[j], states && states[j], gNow);
     h += '</div></div>';
   }
-  setHTML(el, h || '<div class="empty">no action bar layout yet</div>');
+  return h || '<div class="empty">no action bar layout yet</div>';
 }
 
 // ---------------------------------------------------------------- macros tab
 // The add-ons send no macro NAME or BODY for the keybound bar (only kind=='macro' slots with icon/key/usable).
 // The gamepad layer layout (hud) does carry the macro's name and a cell id, so those are tappable.
-function renderMacros() {
-  const el = $('#t-macros');
+function viewMacros() {
   const ab = S.actionbar || {};
   const hud = ab.hud, hudS = ab.hudS, L = hud && hud.L, SL = hudS && hudS.L;
   const gNow = gameNow();
@@ -586,8 +767,7 @@ function renderMacros() {
         inner: s.key ? `<span class="kb">${e(s.key)}</span>` : ''}) + '</span>').join('') + '</div></div>';
   }
   if (!n) h = '<div class="empty">no macros on the bars yet' + (ab.slots || L ? '' : ' — no action bar data (enable the core add-on and /reload)') + '</div>';
-  h += '<div class="note">Macro names and bodies are not sent by the add-ons for the keybound bar; the names above come from the gamepad layout only. Showing bodies needs an add-on change.</div>';
-  setHTML(el, h);
+  return h;
 }
 
 // ---------------------------------------------------------------- info tab (auras)
@@ -603,19 +783,18 @@ function auraRow(x, kind, i) {
     (open ? (x.tip || []).map(t => `<div class="auhelp">${e(t)}</div>`).join('') : '') + '</div>' +
     `<span class="tm">${left == null ? '' : dur(left)}</span></div>`;
 }
-function renderInfo() {
-  const el = $('#t-info');
+function viewAuras() {
   const bu = S.buffs || [], db = S.debuffs || [];
   let h = `<h2>Debuffs <span class="dim">${db.length}</span></h2>` + (db.length ? `<div class="auras">${db.map((x, i) => auraRow(x, 'd', i)).join('')}</div>` : '<div class="empty">none</div>');
   h += `<h2>Buffs <span class="dim">${bu.length}</span></h2>` + (bu.length ? `<div class="auras">${bu.map((x, i) => auraRow(x, 'b', i)).join('')}</div>` : '<div class="empty">none</div>');
   if (S.dungeon) h += `<h2>Dungeon</h2><div class="row"><span>${e(S.dungeon.dn || '')}</span><span class="dim">${(S.dungeon.k || []).map(kk => e(kk.n)).join(', ')}</span></div>`;
-  h += '<div class="note">tap an aura for its description · green border = cast by you · debuff border = dispel type</div>';
-  setHTML(el, h);
+  return h;
 }
 
 // ---------------------------------------------------------------- quests tab (zones > quests > quest)
 function qKey(q, i) { return String(q.id ?? q.title ?? i); }
-const qWide = () => window.innerWidth >= 300;
+let qWideFrom = 300;
+const qWide = () => window.innerWidth >= qWideFrom;
 function questDetail(q, zone) {
   const mapName = id => (S.questMaps && S.questMaps[id]) || '';
   const H = t => `<h2 style="margin-left:0">${t}</h2>`;
@@ -643,10 +822,10 @@ function questDetail(q, zone) {
   if (ti.length) h += H('Turn in') + ti.map(t => `<div>${e(t.n)} <span class="dim">${[mapName(t.m), t.x != null && `${(t.x * 100).toFixed(0)}, ${(t.y * 100).toFixed(0)}`].filter(Boolean).map(e).join(' · ')}</span></div>`).join('');
   return h + '</div>';
 }
-function renderQuests() {
-  const el = $('#t-quests');
+function viewQuests(p) {
+  qWideFrom = p.wideFrom || 300;
   const qs = S.quests || [];
-  if (!qs.length) { setHTML(el, '<div class="empty">no quests — enable WowCompanionQuests and /reload</div>'); return; }
+  if (!qs.length) return '<div class="empty">no quests — enable WowCompanionQuests and /reload</div>';
   const plvl = (S.player && S.player.level) || 0;
   const diff = lv => { const d = lv - plvl; return !plvl || !lv ? '#e8dcc0' : d <= -6 ? '#9d9d9d' : d <= -3 ? '#5ec85e' : d <= 2 ? '#f2d24a' : d <= 4 ? '#ff9a3a' : '#e06b5a'; };
   const groups = new Map();
@@ -657,7 +836,7 @@ function renderQuests() {
   if (UI.q.id != null && !cur) UI.q.id = null;
   const here = S.player && S.player.zone;
   const zs = [...groups.entries()].sort((a, b) => (b[0] === here) - (a[0] === here) || b[1].length - a[1].length);
-  const head = `<div class="bar"><span class="t">Quests ${qs.length}/${S.questMax || 25}</span>${S.questFocus ? `<span class="dim">focus: ${e(typeof S.questFocus === 'object' ? (S.questFocus.title || S.questFocus.q || '') : S.questFocus)}</span>` : ''}</div>`;
+  const head = `<div class="bar"><span class="t">Quests ${qs.length}/${S.questMax || p.maxQuests || 25}</span>${S.questFocus ? `<span class="dim">focus: ${e(typeof S.questFocus === 'object' ? (S.questFocus.title || S.questFocus.q || '') : S.questFocus)}</span>` : ''}</div>`;
   const qrow = (q, i, z, selected) => {
     const st = q.failed ? '<span class="bad">failed</span>' : (q.ready || q.done) ? '<span class="ok">ready</span>' : '';
     const o = (q.obj || [])[0];
@@ -705,20 +884,18 @@ function renderQuests() {
       (cur ? `<button data-a="qzone" data-v="${e(UI.q.zone)}">${e(UI.q.zone)}</button> › <span>${e(cur[0].title)}</span>` : `<span>${e(UI.q.zone)}</span>`) + '</span></div>';
     h = crumb + (cur ? questDetail(cur[0]) : groups.get(UI.q.zone).map(([q, i]) => qrow(q, i, UI.q.zone, false)).join(''));
   }
-  setHTML(el, h);
+  return h;
 }
 
 // ---------------------------------------------------------------- party tab
 const ROLE = {TANK: ['T', '#5aa0ff'], HEALER: ['H', '#5ec85e'], DAMAGER: ['D', '#e06b5a']};
-function renderParty() {
-  const el = $('#t-party');
+function viewParty(p) {
   const pa = S.party || [], pinfo = S.partyInfo || {};
   const grp = (S.social && S.social.group) || null;
   const inGroup = pinfo.grp === true || pa.length > 1 || (grp && grp.kind && grp.kind !== 'none');
   if (!inGroup) {
-    setHTML(el, '<div class="na"><b>Not in a group</b>Party and raid members show up here when you join one.' +
-      (S.party ? '' : '<br>(no party document yet — enable the add-ons and /reload)') + '</div>');
-    return;
+    return '<div class="na"><b>Not in a group</b>Party and raid members show up here when you join one.' +
+      (S.party ? '' : '<br>(no party document yet — enable the add-ons and /reload)') + '</div>';
   }
   const extra = new Map(((grp && grp.list) || []).map(m => [m.n.split('-')[0], m]));
   const lead = grp && grp.lead;
@@ -737,11 +914,11 @@ function renderParty() {
       (m.pt ? `<span class="pt" style="color:${PTC[m.pt] || '#bdb193'};border-color:${PTC[m.pt] || '#3a3022'}">${e(word(m.pt))}</span>` : '') +
       `<span class="lv">${m.lv || ''}</span></div>`;
   }
-  h += '<div class="note">Health and power values are not sent by the add-ons (secret on this client).</div>';
+  if (p.note) h += `<div class="note">${e(p.note)}</div>`;
   // group buffs: auras on you that someone else cast
   const gb = (S.buffs || []).filter(b => b.me === false);
   if (gb.length) h += `<h2>Buffs on you from others <span class="dim">${gb.length}</span></h2><div class="auras">${gb.map((x, i) => auraRow(x, 'b', i)).join('')}</div>`;
-  setHTML(el, h);
+  return h;
 }
 
 // ---------------------------------------------------------------- social tab
@@ -766,14 +943,12 @@ function socList(key, rows) {
   }
   return h;
 }
-function renderSocial() {
-  const el = $('#t-social'), so = S.social;
-  const sub = UI.soc.sub;
-  const tabs = `<div class="subs">${[['friends', 'Friends'], ['guild', 'Guild']].map(([k, n]) => `<button class="${sub === k ? 'on' : ''}" data-a="socsub" data-v="${k}">${n}</button>`).join('')}</div>`;
-  if (!so || !Object.keys(so).length) {
-    setHTML(el, tabs + '<div class="na"><b>No social data yet</b>Enable WowCompanionSocial and /reload.</div>'); return;
-  }
-  let h = tabs;
+// the Friends | Guild choice is the pack's segmented row above this view
+function viewSocial(p) {
+  const so = S.social;
+  const sub = UIS[p.subUi || 'socsub'];
+  if (!so || !Object.keys(so).length) return '<div class="na"><b>No social data yet</b>Enable WowCompanionSocial and /reload.</div>';
+  let h = '';
   if (sub === 'friends') {
     const f = so.friends;
     if (!f) h += '<div class="na"><b>No friends list received yet</b>Enable WowCompanionSocial and /reload.</div>';
@@ -800,19 +975,18 @@ function renderSocial() {
         + (g.cut ? `<div class="note">${g.cut} more members not sent</div>` : '');
     }
   }
-  setHTML(el, h);
+  return h;
 }
 
 // ---------------------------------------------------------------- chat tab
-const CHSUB = [['all', 'All'], ['whisper', 'Whisper'], ['party', 'Party'], ['guild', 'Guild'], ['chan', 'Chan'], ['sys', 'System'], ['combat', 'Combat']];
-// every `ch` value the Chat add-on can write -> sub-tab (anything unknown is System)
-const CHGRP = {whisper: 'whisper', party: 'party', raid: 'party', guild: 'guild', officer: 'guild',
-               channel: 'chan', say: 'chan', yell: 'chan', emote: 'chan', npc: 'chan'};
+// the sub-tabs, and which `ch` value the Chat add-on writes goes under which, are the view's params in the
+// pack (subs, groups, otherGroup for anything unknown, unavailable for a sub-tab with nothing to show)
+let chP = {subs: [], groups: {}, otherGroup: 'sys', unavailable: {}};
 const CHCOL = {say: '#e8e8e8', yell: '#ff5a4a', party: '#8fb4ff', raid: '#ff9a3a', guild: '#5ee05e', officer: '#4ac84a',
                whisper: '#ff7fe0', channel: '#e0b890', npc: '#f2d870', emote: '#ff9ac8', system: '#f2d24a', error: '#e06b5a',
                info: '#f2d24a', loot: '#8fcf7a', money: '#f2c75c', currency: '#f2c75c', skill: '#7fd0e0', xp: '#b48aff', honor: '#ff9a3a', rep: '#7fd0e0'};
 const CHSHORT = {General: 'Gen', Trade: 'Trd', LocalDefense: 'LD', Services: 'Svc', LookingForGroup: 'LFG', WorldDefense: 'WD'};
-const chGroup = l => CHGRP[l.ch] || 'sys';
+const chGroup = l => (chP.groups || {})[l.ch] || chP.otherGroup || 'sys';
 function chLine(l) {
   const col = CHCOL[l.ch] || '#c9bfa6';
   let tag = '';
@@ -833,8 +1007,8 @@ function chLine(l) {
   else body = `${wn}<span style="color:${col}">: ${e(l.text)}</span>`;
   return `<div class="cl"><span class="ts">${e(l.hm || '')}</span> ${tag}${body}</div>`;
 }
-function renderChat() {
-  const el = $('#t-chat');
+function renderChat(el, p) {
+  chP = p;
   if (!el._init) {
     el._init = true;
     el.innerHTML = '<div class="subs" id="chsub"></div><div id="chlog"></div><button id="chjump" data-a="chjump" hidden>↓ latest</button>';
@@ -845,18 +1019,18 @@ function renderChat() {
     }, {passive: true});
   }
   const lines = S.chat || [];
-  const sub = UI.chat.sub;
+  const sub = UIS[p.ui || 'chsub'], ui = e(p.ui || 'chsub');
   const cnt = {};
   for (const l of lines) if (l.i > UI.chat.seen && !UI.chat.stick) { const g = chGroup(l); cnt[g] = (cnt[g] || 0) + 1; cnt.all = (cnt.all || 0) + 1; }
-  setHTML($('#chsub'), CHSUB.map(([k, n]) => `<button class="${sub === k ? 'on' : ''}" data-a="chsub" data-v="${k}">${n}${cnt[k] ? `<i>${cnt[k]}</i>` : ''}</button>`).join(''));
+  setHTML($('#chsub'), (p.subs || []).map(({v: k, label: n}) => `<button class="${sub === k ? 'on' : ''}" data-a="${ui}" data-v="${e(k)}">${e(n)}${cnt[k] ? `<i>${cnt[k]}</i>` : ''}</button>`).join(''));
   const log = $('#chlog');
   let h;
-  if (sub === 'combat') {
-    h = '<div class="na"><b>Combat log not available from the add-ons</b>The game does not expose the combat log to add-ons, so there is nothing to show here. ' +
-        'Chat-style combat messages (loot, XP, rep, errors) are under System.</div>';
+  const na = (p.unavailable || {})[sub];
+  if (na) {
+    h = `<div class="na"><b>${e(na.title)}</b>${e(na.text)}</div>`;
   } else {
     const vis = sub === 'all' ? lines : lines.filter(l => chGroup(l) === sub);
-    h = vis.length ? vis.map(chLine).join('') : '<div class="empty">no ' + (sub === 'all' ? '' : CHSUB.find(x => x[0] === sub)[1].toLowerCase() + ' ') + 'messages yet</div>';
+    h = vis.length ? vis.map(chLine).join('') : '<div class="empty">no ' + (sub === 'all' ? '' : ((p.subs || []).find(x => x.v === sub) || {label: sub}).label.toLowerCase() + ' ') + 'messages yet</div>';
   }
   const changed = setHTML(log, h);
   const jump = $('#chjump');
@@ -865,3 +1039,11 @@ function renderChat() {
   else { const n = cnt[sub] || 0; jump.hidden = false; jump.textContent = n ? `↓ ${n} new` : '↓ latest'; }
   log._first = sub;
 }
+
+// ---------------------------------------------------------------- the views this page can draw (SCHEMA.md, renderer-specific)
+const VIEWS = {'wow.bags': viewBags, 'wow.character': viewChar, 'wow.actions': viewActions, 'wow.quests': viewQuests,
+               'wow.auras': viewAuras, 'wow.party': viewParty, 'wow.social': viewSocial, 'wow.macros': viewMacros};
+
+pollState(); pollHealth();
+setInterval(pollState, 1000);
+setInterval(pollHealth, 10000);

@@ -195,3 +195,19 @@ button.li.sel{background:#241f17;box-shadow:inset 3px 0 #d4a94a}
 .sb{display:block;width:100%;background:none;border:0;border-bottom:1px solid #211c14;color:#b8ab8e;font:inherit;font-size:10px;padding:6px 1px;text-align:center;overflow:hidden;white-space:nowrap}
 .sb.on{background:#241f17;color:#f2c75c;box-shadow:inset 3px 0 #d4a94a}
 .sb.back{color:#d4a94a;font-size:14px;padding:4px 0}
+
+/* ---- pack grid sections (companion-packs/SCHEMA.md: button, readout, bar, stepper in a grid) ---- */
+.pgrid{display:grid;gap:4px;padding:4px 6px;grid-auto-rows:minmax(40px,auto)}
+.pgrid > span,.pgrid > div{display:flex;flex-direction:column;justify-content:center;min-width:0;font-size:11px;color:#bdb193}
+.pbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;background:#1a1611;
+  border:1px solid #3a3022;border-radius:5px;color:#e8dcc0;font-size:11px;padding:3px 2px;text-align:center;overflow:hidden}
+.pbtn b{font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
+.pbtn small{font-size:9px;color:#9a8e74}
+.pbtn.t-on{background:#2c2418;border-color:#d4a94a;color:#f2c75c}
+.pbtn.t-warn{border-color:#a33a2a;color:#e06b5a}
+.pbtn.t-dim{opacity:.45}
+.pbtn.t-fav{border-color:#8a6a1a}
+.pbtn.t-folder{background:#15110c;border-style:dashed}
+.pstep{display:flex;flex-direction:column;gap:2px}
+.pstep > span:last-child{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.pstep button{background:#241f17;border:1px solid #3a3022;border-radius:3px;color:#e8dcc0;min-width:26px;line-height:20px}

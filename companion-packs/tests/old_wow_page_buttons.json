@@ -1,0 +1,46 @@
+{
+  "about": "Every button the WoW companion page had before it rendered from packs/wow.json (web/app.js and index.html at 56ed498), written down before the change. kind tab = the tab strip; segment = a fixed choice (data-a + data-v); control = a tap handled inside a page's own view (data-a, one entry per handler, its values come from the data); tap = a game action sent through the app's bridge. test_companion_packs checks packs/wow.json still has each one.",
+  "tabs": [
+    {"id": "map", "label": "Map"},
+    {"id": "bags", "label": "Bags"},
+    {"id": "char", "label": "Char"},
+    {"id": "bar", "label": "Acts"},
+    {"id": "quests", "label": "Quest"},
+    {"id": "info", "label": "Info"},
+    {"id": "party", "label": "Party"},
+    {"id": "social", "label": "Social"},
+    {"id": "macros", "label": "Macro"},
+    {"id": "chat", "label": "Chat"}
+  ],
+  "segments": [
+    {"page": "bags", "a": "bagsort", "v": "slots", "label": "Slots"},
+    {"page": "bags", "a": "bagsort", "v": "type", "label": "Type"},
+    {"page": "social", "a": "socsub", "v": "friends", "label": "Friends"},
+    {"page": "social", "a": "socsub", "v": "guild", "label": "Guild"},
+    {"page": "chat", "a": "chsub", "v": "all", "label": "All"},
+    {"page": "chat", "a": "chsub", "v": "whisper", "label": "Whisper"},
+    {"page": "chat", "a": "chsub", "v": "party", "label": "Party"},
+    {"page": "chat", "a": "chsub", "v": "guild", "label": "Guild"},
+    {"page": "chat", "a": "chsub", "v": "chan", "label": "Chan"},
+    {"page": "chat", "a": "chsub", "v": "sys", "label": "System"},
+    {"page": "chat", "a": "chsub", "v": "combat", "label": "Combat"}
+  ],
+  "controls": [
+    {"page": "bags", "a": "bag", "what": "select a bag item (detail + compare)"},
+    {"page": "char", "a": "eq", "what": "select an equipped item"},
+    {"page": "char", "a": "coll", "v": ["rep", "sk", "cur"], "what": "fold Reputation / Skills / Currency"},
+    {"page": "quests", "a": "qzone", "what": "open a zone"},
+    {"page": "quests", "a": "qopen", "what": "open a quest"},
+    {"page": "quests", "a": "qroot", "what": "back to all zones (Quests crumb, strip back)"},
+    {"page": "quests", "a": "qback", "what": "‹ Back one level"},
+    {"page": "info", "a": "au", "what": "open an aura's description"},
+    {"page": "party", "a": "au", "what": "open a group buff's description"},
+    {"page": "social", "a": "socoff", "v": ["f", "g"], "what": "show / hide offline friends or guild members"},
+    {"page": "chat", "a": "chjump", "what": "↓ latest: jump to the newest line"}
+  ],
+  "taps": [
+    {"page": "bar", "a": "cell", "bridge": {"t": "castCell", "fields": ["row", "p", "cell", "id", "k"]}},
+    {"page": "macros", "a": "cell", "bridge": {"t": "castCell", "fields": ["row", "p", "cell", "id", "k"]}}
+  ],
+  "layers": {"n": "Main", "lt": "Left trigger", "rt": "Right trigger", "lr": "Both triggers", "fr": "Friendly target", "ho": "Hostile target", "sc": "Shortcuts"}
+}

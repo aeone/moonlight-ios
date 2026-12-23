@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryizo.me/companion-packs/schema.json",
+  "title": "Companion pack, schema 1",
+  "description": "One game's companion: pages of sections of widgets, bound to the game's live state. See SCHEMA.md.",
+  "type": "object",
+  "required": ["schema", "id", "title", "game", "version", "state", "pages"],
+  "additionalProperties": false,
+  "properties": {
+    "$comment": {"type": "string"},
+    "schema": {"const": 1},
+    "id": {"$ref": "#/$defs/name"},
+    "title": {"type": "string", "minLength": 1},
+    "game": {"$ref": "#/$defs/name"},
+    "version": {"type": "string", "minLength": 1},
+    "draft": {"type": "boolean"},
+    "state": {"$ref": "#/$defs/state"},
+    "grid": {"$ref": "#/$defs/grid"},
+    "status": {"$ref": "#/$defs/section"},
+    "pages": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/page"}},
+    "data": {"type": "object"}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"},
+    "key": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$"},
+    "path": {"type": "string", "pattern": "^(\\.|\\.?[A-Za-z0-9_$]+(\\.[A-Za-z0-9_$]+)*)$"},
+    "template": {"type": "string"},
+    "view": {"type": "string", "pattern": "^[a-z0-9]+\\.[a-z0-9-]+$"},
+    "grid": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"cols": {"type": "integer", "minimum": 1, "maximum": 12},
+                     "rows": {"type": "integer", "minimum": 1, "maximum": 12}}
+    },
+    "cond": {
+      "description": "\"path\" (shown when truthy), \"!path\" (when falsy), or {bind, eq}.",
+      "oneOf": [
+        {"type": "string", "pattern": "^!?(\\.|\\.?[A-Za-z0-9_$]+(\\.[A-Za-z0-9_$]+)*)$"},
+        {"type": "object", "required": ["bind", "eq"], "additionalProperties": false,
+         "properties": {"bind": {"$ref": "#/$defs/path"}, "eq": {}}}
+      ]
+    },
+    "state": {
+      "type": "object", "required": ["endpoints"], "additionalProperties": false,
+      "properties": {
+        "base": {"type": "string", "description": "Path on the stream host's helper (port 8744) the endpoints hang off, e.g. \"\" or \"xiv/\"."},
+        "local": {"type": ["string", "null"], "description": "Base URL when the game runs on this device, e.g. http://127.0.0.1:18090/; null: streamed only."},
+        "endpoints": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["mount", "path"], "additionalProperties": false,
+            "properties": {
+              "mount": {"type": "string", "pattern": "^([a-z][A-Za-z0-9]*)?$"},
+              "path": {"type": "string", "pattern": "^[A-Za-z0-9_./?=&-]*$"},
+              "everyMs": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
+    "page": {
+      "type": "object", "required": ["id", "label", "sections"], "additionalProperties": false,
+      "properties": {
+        "$comment": {"type": "string"},
+        "id": {"$ref": "#/$defs/name"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 14},
+        "icon": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+        "grid": {"$ref": "#/$defs/grid"},
+        "overflow": {"enum": ["page", "scroll"]},
+        "sections": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/section"}}
+      }
+    },
+    "section": {
+      "oneOf": [
+        {"type": "object", "required": ["kind", "items"], "additionalProperties": false,
+         "properties": {"kind": {"const": "grid"}, "$comment": {"type": "string"}, "title": {"type": "string"},
+                        "if": {"$ref": "#/$defs/cond"}, "cols": {"type": "integer", "minimum": 1, "maximum": 12},
+                        "rows": {"type": "integer", "minimum": 1, "maximum": 12},
+                        "items": {"type": "array", "items": {"$ref": "#/$defs/widget"}},
+                        "repeat": {"$ref": "#/$defs/repeat"}}},
+        {"type": "object", "required": ["kind", "items"], "additionalProperties": false,
+         "properties": {"kind": {"const": "row"}, "$comment": {"type": "string"}, "if": {"$ref": "#/$defs/cond"},
+                        "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/widget"}}}},
+        {"type": "object", "required": ["kind", "view"], "additionalProperties": false,
+         "properties": {"kind": {"const": "view"}, "$comment": {"type": "string"}, "view": {"$ref": "#/$defs/view"},
+                        "if": {"$ref": "#/$defs/cond"}, "rows": {"type": "integer", "minimum": 1, "maximum": 12},
+                        "params": {"type": "object"},
+                        "controls": {"type": "array", "items": {"$ref": "#/$defs/key"}}}}
+      ]
+    },
+    "repeat": {
+      "type": "object", "required": ["each", "item"], "additionalProperties": false,
+      "properties": {"each": {"$ref": "#/$defs/path"}, "max": {"type": "integer", "minimum": 1},
+                     "item": {"$ref": "#/$defs/widget"}}
+    },
+    "span": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 12}, "minItems": 2, "maxItems": 2},
+    "tone": {"enum": ["normal", "on", "warn", "dim", "fav", "folder"]},
+    "widget": {
+      "oneOf": [
+        {"type": "object", "required": ["w", "label", "action"], "additionalProperties": false,
+         "properties": {"w": {"const": "button"}, "label": {"$ref": "#/$defs/template"}, "sub": {"$ref": "#/$defs/template"},
+                        "icon": {"type": "string", "pattern": "^[a-z0-9_]+$"}, "tone": {"$ref": "#/$defs/tone"},
+                        "on": {"$ref": "#/$defs/cond"}, "if": {"$ref": "#/$defs/cond"}, "enabled": {"$ref": "#/$defs/cond"},
+                        "action": {"$ref": "#/$defs/action"}, "actionOn": {"$ref": "#/$defs/action"},
+                        "span": {"$ref": "#/$defs/span"}}},
+        {"type": "object", "required": ["w"], "additionalProperties": false,
+         "properties": {"w": {"const": "readout"}, "label": {"$ref": "#/$defs/template"}, "bind": {"$ref": "#/$defs/path"},
+                        "text": {"$ref": "#/$defs/template"}, "format": {"$ref": "#/$defs/format"},
+                        "tone": {"$ref": "#/$defs/tone"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+        {"type": "object", "required": ["w", "value", "max"], "additionalProperties": false,
+         "properties": {"w": {"const": "bar"}, "label": {"$ref": "#/$defs/template"}, "value": {"$ref": "#/$defs/path"},
+                        "max": {"$ref": "#/$defs/path"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+        {"type": "object", "required": ["w", "text"], "additionalProperties": false,
+         "properties": {"w": {"const": "text"}, "text": {"$ref": "#/$defs/template"},
+                        "style": {"enum": ["plain", "title", "note", "empty", "hint"]},
+                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+        {"type": "object", "required": ["w", "ui", "options"], "additionalProperties": false,
+         "properties": {"w": {"const": "segmented"}, "ui": {"$ref": "#/$defs/key"},
+                        "options": {"type": "array", "minItems": 2, "items": {
+                          "type": "object", "required": ["v", "label"], "additionalProperties": false,
+                          "properties": {"v": {"type": "string"}, "label": {"type": "string", "minLength": 1}}}},
+                        "default": {"type": "string"}, "persist": {"type": "string"},
+                        "style": {"enum": ["seg", "subs"]}, "resetScroll": {"type": "boolean"},
+                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+        {"type": "object", "required": ["w", "label", "bind", "action"], "additionalProperties": false,
+         "properties": {"w": {"const": "stepper"}, "label": {"$ref": "#/$defs/template"}, "bind": {"$ref": "#/$defs/path"},
+                        "min": {"type": ["number", "string"]}, "max": {"type": ["number", "string"]},
+                        "action": {"$ref": "#/$defs/action"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}}
+      ]
+    },
+    "format": {"enum": ["text", "int", "fixed1", "pct", "coords", "money", "duration"]},
+    "action": {
+      "oneOf": [
+        {"type": "object", "required": ["do", "keys"], "additionalProperties": false,
+         "properties": {"do": {"const": "key"}, "keys": {"type": "string",
+                        "pattern": "^((ctrl|shift|alt|win)\\+)*([A-Za-z0-9]|F[1-9]|F1[0-9]|F2[0-4]|[A-Z][A-Za-z]+|Num[0-9]|[-=\\[\\];',./`\\\\])$"},
+                        "holdMs": {"type": "integer", "minimum": 0, "maximum": 10000}}},
+        {"type": "object", "required": ["do", "path"], "additionalProperties": false,
+         "properties": {"do": {"const": "helper"}, "method": {"enum": ["GET", "POST"]},
+                        "path": {"type": "string", "pattern": "^[A-Za-z0-9_./?=&{}-]+$"}, "body": {}}},
+        {"type": "object", "required": ["do", "tap"], "additionalProperties": false,
+         "properties": {"do": {"const": "bridge"}, "tap": {"type": "object", "required": ["t"]}}},
+        {"type": "object", "required": ["do", "page"], "additionalProperties": false,
+         "properties": {"do": {"const": "page"}, "page": {"$ref": "#/$defs/name"}}},
+        {"type": "object", "required": ["do", "set"], "additionalProperties": false,
+         "properties": {"do": {"const": "ui"}, "set": {"type": "object"}}}
+      ]
+    }
+  }
+}

@@ -13,6 +13,17 @@ for Instruments mode in the iOS fork — and for any browser. Writes nothing to 
 | `/health` | JSON: log path, per-document age, `gameLive` / `loggedOut` — the app can show "helper not reachable / game not running / not logged in" instead of a blank pane |
 | `/raw/<type>.json` | last raw document of a type (`full`, `character` incl. the deep `sx` stats tree, `pos`, `mapart`, `social` (merged parts), …) |
 | `/icon/<fileDataID>.jpg` | spell/item icon (404 if unknown); the page falls back to a letter tile |
+| `/packs/` | JSON list of the companion packs the helper has: `{"packs": [{id, title, game, version, draft, path}]}` |
+| `/packs/<id>.json` | one companion pack as on disk (404 for an unknown id); `health.features` has `packs` when this works |
+
+The page's tabs, their order and labels, the fixed switches, texts and the action-bar tap come from
+the WoW companion pack (`companion-packs/packs/wow.json`, format in `companion-packs/SCHEMA.md`). The
+page fetches `packs/wow.json` from the helper with each `/health` poll and falls back to its bundled
+copy `web/pack-wow.js`, so an older helper without `/packs/` still gets the full page. The helper
+looks for packs in `companion-packs/packs/` next to `wow_helper.py`, then in the repo's
+`../companion-packs/packs/`; `--packs DIR` puts another folder first. After editing a pack:
+`python3 companion-packs/validate.py && python3 companion-packs/bundle.py` (the tests fail if the
+bundled copy is stale).
 
 Part-documents are merged: `full` per key and `full.actionbar` per `hud`/`hudS`; `character` per
 `c` part. Live/logout state: a fresh `beat` (in-fight heartbeat) or fresh auras = live; a newest
@@ -26,6 +37,10 @@ from next to the script; a fallback page warns when `web/` is missing) and set t
 path change from the old one-file `C:\Users\Ryielle\wow_helper.py`. Firewall rule
 "WoW companion helper 8744" (LocalSubnet, 100.64.0.0/10, 10.0.0.0/8). Address on Nyra:
 `http://100.117.150.48:8744/`. The helper appends to `wow_helper.log` next to the script.
+
+Companion packs: also copy the repo's **`companion-packs/` folder** into the helper folder, as
+`C:\Users\Ryielle\wow_helper\companion-packs\` (so `companion-packs\packs\wow.json` sits next to
+`wow_helper.py`). Without it `/packs/` lists nothing and the page uses its bundled copy.
 
 Restart: kill python processes whose command line contains `wow_helper.py`, then
 `Start-ScheduledTask -TaskName "WoW companion helper"` (ssh freyia is PowerShell, no `&`).

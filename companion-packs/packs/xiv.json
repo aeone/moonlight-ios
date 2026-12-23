@@ -1,0 +1,99 @@
+{
+  "$comment": "DRAFT for RGC9 (Overryide): the Game tab of PanelService.java as a pack, for its agent to check and adopt. Bindings are the Anim Menu plugin's GET /state fields; helper actions are POST /do with the body as raw text (Overryide adds X-Panel: 1). Not used by any renderer yet. See OVERRYIDE.md.",
+  "schema": 1,
+  "id": "xiv",
+  "title": "FFXIV companion",
+  "game": "xiv",
+  "version": "2026-12-23.1",
+  "draft": true,
+  "state": {
+    "base": "xiv/",
+    "local": "http://127.0.0.1:18090/",
+    "endpoints": [
+      {"mount": "", "path": "state", "everyMs": 1000},
+      {"mount": "hotbars", "path": "hotbars", "everyMs": 0}
+    ]
+  },
+  "grid": {"cols": 7, "rows": 6},
+  "pages": [
+    {"id": "dash", "label": "Dashboard", "icon": "dashboard",
+     "sections": [
+       {"kind": "grid", "title": "Quick", "rows": 1, "items": [
+         {"w": "button", "label": "Stop", "sub": "animation", "action": {"do": "helper", "path": "do", "body": "stop"}},
+         {"w": "button", "label": "Hide HUD", "action": {"do": "helper", "path": "do", "body": "/anim hud off"}},
+         {"w": "button", "label": "Show HUD", "action": {"do": "helper", "path": "do", "body": "/anim hud on"}},
+         {"w": "button", "label": "Free cam", "sub": "on / off", "enabled": "cammy", "action": {"do": "helper", "path": "do", "body": "/cammy freecam"}},
+         {"w": "button", "label": "Group pose", "sub": "/gpose", "action": {"do": "helper", "path": "do", "body": "/gpose"}},
+         {"w": "button", "label": "Anim menu", "sub": "open on top", "action": {"do": "helper", "path": "do", "body": "/anim"}},
+         {"w": "button", "label": "Outfits", "action": {"do": "page", "page": "outfits"}}
+       ]},
+       {"kind": "grid", "title": "Shortcuts", "rows": 2, "items": [],
+        "repeat": {"each": "shortcuts", "max": 14,
+                   "item": {"w": "button", "label": "{.l}", "sub": "{.c}", "tone": "folder", "action": {"do": "helper", "path": "do", "body": "{.c}"}}}},
+       {"kind": "view", "view": "xiv.favourites", "rows": 3,
+        "$comment": "pins (long-press star, kept on the device) then the starred animations (state.favs); renderer-specific",
+        "params": {"tap": {"do": "helper", "path": "do", "body": "{.c}"}}}
+     ]},
+
+    {"id": "actions", "label": "Actions", "icon": "bolt",
+     "sections": [{"kind": "view", "view": "xiv.hotbars", "rows": 6, "controls": ["bar", "slot"],
+                   "$comment": "one hotbar at a time from GET /hotbars: ‹ bar chips › then up to 28 slots",
+                   "params": {"tap": {"do": "helper", "path": "do", "body": "hotbar {.b} {.s}"}}}]},
+
+    {"id": "ui", "label": "UI", "icon": "apps",
+     "sections": [{"kind": "view", "view": "xiv.mainmenu", "rows": 6, "controls": ["category", "pageflip"],
+                   "$comment": "state.ui [{g,l,id}]: a row of categories (g), then that category's windows, paged",
+                   "params": {"tap": {"do": "helper", "path": "do", "body": "main {.id}"}, "warn": ["Log Out", "Exit Game"]}}]},
+
+    {"id": "anim", "label": "Anim", "icon": "animation",
+     "sections": [{"kind": "view", "view": "xiv.anims", "rows": 6, "controls": ["crumb", "folder", "fav", "pageflip"],
+                   "$comment": "Top, Back, ★ Favs; GET /tree browse (crumbs, folders, leaves, ‹ › pages); Favs view lists state.favs then state.recent",
+                   "params": {"tree": "tree", "tap": {"do": "helper", "path": "do", "body": "play {.a}"},
+                              "hold": {"do": "helper", "path": "do", "body": "fav {.a}"}}}]},
+
+    {"id": "outfits", "label": "Outfits", "icon": "checkroom",
+     "sections": [{"kind": "grid", "rows": 6, "items": [],
+                   "repeat": {"each": "gear", "max": 42,
+                              "item": {"w": "button", "label": "{.l}", "sub": "{.j} · set {.n}", "on": {"bind": ".n", "eq": "{gearNow}"},
+                                       "action": {"do": "helper", "path": "do", "body": "/gearset change {.n}"}}}}]},
+
+    {"id": "perf", "label": "Performance", "icon": "speed",
+     "sections": [
+       {"kind": "grid", "title": "Presets", "rows": 1, "items": [
+         {"w": "button", "label": "City", "sub": "crowds lighter", "action": {"do": "helper", "path": "do", "body": "preset City"}},
+         {"w": "button", "label": "Raid", "sub": "party lighter", "action": {"do": "helper", "path": "do", "body": "preset Raid"}},
+         {"w": "button", "label": "Chill", "sub": "your settings", "action": {"do": "helper", "path": "do", "body": "preset Chill"}},
+         {"w": "button", "label": "City Quiet", "on": "city", "action": {"do": "helper", "path": "do", "body": "/anim city on"},
+          "actionOn": {"do": "helper", "path": "do", "body": "/anim city off"}},
+         {"w": "button", "label": "Restore mine", "sub": "{saved} changed", "action": {"do": "helper", "path": "do", "body": "/anim cfg restore"}},
+         {"w": "button", "label": "List", "sub": "in chat", "action": {"do": "helper", "path": "do", "body": "/anim cfg list"}},
+         {"w": "readout", "label": "Game fps", "bind": "fps", "format": "int"}
+       ]},
+       {"kind": "grid", "cols": 3, "rows": 4, "items": [],
+        "repeat": {"each": "settings", "max": 12,
+                   "item": {"w": "stepper", "label": "{.l}", "bind": ".v", "min": "{.min}", "max": "{.max}",
+                            "action": {"do": "helper", "path": "do", "body": "/anim cfg {.n} {.value}"}}}}
+     ]},
+
+    {"id": "settings", "label": "Settings", "icon": "settings",
+     "sections": [
+       {"kind": "grid", "title": "Game & camera", "rows": 1, "items": [
+         {"w": "button", "label": "Anim Menu", "sub": "window", "action": {"do": "helper", "path": "do", "body": "/anim"}},
+         {"w": "button", "label": "Cammy", "sub": "settings", "enabled": "cammy", "action": {"do": "helper", "path": "do", "body": "/cammy"}},
+         {"w": "button", "label": "Cam slower", "sub": "half speed", "enabled": "cammy", "action": {"do": "helper", "path": "do", "body": "/cammy speed slower"}},
+         {"w": "button", "label": "Cam faster", "sub": "double", "enabled": "cammy", "action": {"do": "helper", "path": "do", "body": "/cammy speed faster"}},
+         {"w": "button", "label": "System config", "sub": "game settings", "action": {"do": "helper", "path": "do", "body": "/systemconfig"}},
+         {"w": "button", "label": "Character config", "action": {"do": "helper", "path": "do", "body": "/characterconfig"}},
+         {"w": "button", "label": "HUD layout", "action": {"do": "helper", "path": "do", "body": "/hudlayout"}}
+       ]},
+       {"kind": "grid", "title": "Dalamud", "rows": 1, "items": [
+         {"w": "button", "label": "Plugins", "sub": "Dalamud installer", "action": {"do": "helper", "path": "do", "body": "/xlplugins"}},
+         {"w": "button", "label": "Dalamud settings", "action": {"do": "helper", "path": "do", "body": "/xlsettings"}},
+         {"w": "button", "label": "Dalamud log", "action": {"do": "helper", "path": "do", "body": "/xllog"}},
+         {"w": "button", "label": "Dev menu", "sub": "/xldev", "action": {"do": "helper", "path": "do", "body": "/xldev"}}
+       ]},
+       {"kind": "grid", "rows": 4, "items": [],
+        "repeat": {"each": "plugins", "max": 28, "item": {"w": "readout", "label": "{.n}", "text": "{.on}", "tone": "dim"}}}
+     ]}
+  ]
+}

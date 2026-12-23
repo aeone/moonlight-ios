@@ -177,7 +177,8 @@ def snapshot():
         age = _age
         pos, au, pa, qu = _g("pos"), _g("auras"), _g("party"), _g("quests")
         fu = _g("full")
-        out = {"helper": HELPERV, "log": LOGINFO["path"], "ages": {t: _age(t) for t in STATE}}
+        # game / live: the common header of every companion's state (companion-packs/STATE.md)
+        out = {"game": "wow", "helper": HELPERV, "log": LOGINFO["path"], "ages": {t: _age(t) for t in STATE}}
         # logged out: "bye" is the newest document AND auras are stale (live auras mean the game is
         # running; the add-on also says bye on a /reload). A fresh in-fight "beat" means live.
         ba = _age("beat")
@@ -187,6 +188,7 @@ def snapshot():
                             STATE["bye"]["n"] > max([STATE[k]["n"] for k in STATE if k != "bye"] or [-1])
                             and (age("auras") is None or age("auras") > 60))
         out["gameLive"] = bool(live) and not out["loggedOut"]
+        out["live"] = out["gameLive"]
 
         # ---- map: the rich collectMap snapshot with the fast position tick merged on top ----
         m = {}
@@ -208,7 +210,8 @@ def snapshot():
         # ---- bags ----
         if isinstance(fu, dict) and isinstance(fu.get("bags"), dict):
             b = fu["bags"]
-            out["bags"] = {"free": b.get("free"), "total": b.get("total"),
+            used = (b["total"] - b["free"]) if isinstance(b.get("total"), int) and isinstance(b.get("free"), int) else None
+            out["bags"] = {"free": b.get("free"), "total": b.get("total"), "used": used,
                            "bags": [{k: x.get(k) for k in ("bag", "slots", "free", "name")} for x in b.get("bags", [])],
                            "items": b.get("items", [])}
             out["bagsAge"] = age("full")
@@ -300,7 +303,8 @@ def health():
                "aurasAge": ages.get("auras"), "loggedOut": logged_out,
                "gameLive": bool(live) and not logged_out,
                "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions), ("sct", sct),
-                                                     ("input", sysinput if sysinput is not None and sysinput.INPUT.available() else None)) if on is not None],
+                                                     ("input", sysinput if sysinput is not None and sysinput.INPUT.available() else None),
+                                                     ("packs", packs_dir())) if on is not None],
                "needsKey": helper_key() is not None}
         return out
 
@@ -327,6 +331,47 @@ def serve_static(path):
             return fh.read(), MIME.get(ext, "application/octet-stream")
     except OSError:
         return None
+
+# ---- companion packs (companion-packs/SCHEMA.md): /packs/ lists them, /packs/<id>.json is one.
+# Looked for in companion-packs/packs next to this script (the deploy), then in the repo's
+# companion-packs/packs one level up (running from a checkout), or the folder given by --packs.
+PACKS_DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "companion-packs", "packs"),
+              os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "companion-packs", "packs")]
+
+def packs_dir():
+    for d in PACKS_DIRS:
+        if os.path.isdir(d):
+            return d
+    return None
+
+def pack_bytes(name):
+    """A pack's file as it is on disk, or None. Names are [a-z0-9-] only, so no path can escape."""
+    d = packs_dir()
+    if d is None or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', name):
+        return None
+    fp = os.path.join(d, name + ".json")
+    try:
+        with open(fp, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+def packs_list():
+    d = packs_dir()
+    out = []
+    for f in sorted(os.listdir(d)) if d else []:
+        stem = f[:-5]
+        if not f.endswith(".json") or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', stem):
+            continue
+        try:
+            with open(os.path.join(d, f), encoding="utf-8") as fh:
+                p = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(p, dict):
+            out.append({"id": stem, "title": p.get("title"), "game": p.get("game"), "version": p.get("version"),
+                        "draft": bool(p.get("draft")), "path": "packs/%s.json" % stem})
+    return {"packs": out}
 
 # Fallback page (used when web/ was not deployed next to the script, e.g. a one-file install on
 # Freyia). The real companion lives in web/ — see the README; deploy the whole wow-helper folder.
@@ -401,6 +446,12 @@ class H(BaseHTTPRequestHandler):
             body, ct = json.dumps(health()).encode(), 'application/json'
         elif p.startswith('/raw/') and p.endswith('.json'):
             body, ct = json.dumps(raw(p[5:-5])).encode(), 'application/json'
+        elif p in ('/packs', '/packs/'):
+            body, ct = json.dumps(packs_list()).encode(), 'application/json'
+        elif p.startswith('/packs/'):
+            data = pack_bytes(p[7:-5]) if p.endswith('.json') else None
+            if data is None: self.send_error(404); return
+            body, ct = data, 'application/json'
         elif p.startswith('/'):
             s = serve_static(p)
             if s:
@@ -481,7 +532,10 @@ if __name__ == '__main__':
     ap.add_argument('--port', type=int, default=8744)
     ap.add_argument('--bind', default='0.0.0.0')
     ap.add_argument('--log', default=None, help='append log here (default: wow_helper.log next to the script)')
+    ap.add_argument('--packs', default=None, help='companion packs folder (default: companion-packs/packs next to the script, or in the repo)')
     a = ap.parse_args()
+    if a.packs:
+        PACKS_DIRS.insert(0, os.path.abspath(a.packs))
     if a.log is None:
         a.log = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wow_helper.log')
     try:
@@ -490,5 +544,6 @@ if __name__ == '__main__':
         pass
     threading.Thread(target=follow, args=(a.wow,), daemon=True).start()
     print(HELPERV, 'serving on', a.bind, a.port, 'log in', a.wow,
-          'web dir', WEB if os.path.isdir(WEB) else '(none — fallback page)', flush=True)
+          'web dir', WEB if os.path.isdir(WEB) else '(none — fallback page)',
+          'packs', packs_dir() or '(none — the page uses its bundled copy)', flush=True)
     ThreadingHTTPServer((a.bind, a.port), H).serve_forever()

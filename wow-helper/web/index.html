@@ -8,34 +8,11 @@
 </head>
 <body>
 <div id="top"><span id="zone">connecting…</span><span id="badges"></span><span id="chip"></span></div>
-<div id="tabs">
-  <button data-t="map" class="on">Map</button>
-  <button data-t="bags">Bags</button>
-  <button data-t="char">Char</button>
-  <button data-t="bar">Acts</button>
-  <button data-t="quests">Quest</button>
-  <button data-t="info">Info</button>
-  <button data-t="party">Party</button>
-  <button data-t="social">Social</button>
-  <button data-t="macros">Macro</button>
-  <button data-t="chat">Chat</button>
-</div>
+<div id="tabs"></div>
 <div id="off" hidden></div>
-<main>
-  <section id="t-map">
-    <div id="mapwrap"><canvas id="map"></canvas></div>
-    <div id="mapfoot"></div>
-  </section>
-  <section id="t-bags" hidden></section>
-  <section id="t-char" hidden></section>
-  <section id="t-bar" hidden></section>
-  <section id="t-quests" hidden></section>
-  <section id="t-info" hidden></section>
-  <section id="t-party" hidden></section>
-  <section id="t-social" hidden></section>
-  <section id="t-macros" hidden></section>
-  <section id="t-chat" hidden></section>
-</main>
+<main></main>
+<!-- the tabs and pages come from the companion pack: packs/wow.json from the helper, else this bundled copy -->
+<script src="pack-wow.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
