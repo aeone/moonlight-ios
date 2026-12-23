@@ -145,6 +145,57 @@ class ClientTest(unittest.TestCase):
         ev = wait(lambda: [e for e in self.t.state()["events"] if e["n"] > n0])
         self.assertEqual([e["type"] for e in ev], ["actor_downed"])
 
+    def test_frame_stats_only_when_on(self):
+        self.assertNotIn("debug", self.t.state()["game"])        # displayinfo off: no debug sub-frame
+        self.ship.debug = True
+        try:
+            d = wait(lambda: self.t.state()["game"].get("debug"))
+            self.assertGreater(d["fps"], 30)
+            self.assertIn("frame_time_ms", d)
+            self.assertEqual(d["shard_name"], "EUW 042")
+            self.assertIn("ping_ms", d["network"])
+            self.assertIn("hitch_count", d["server"])
+        finally:
+            self.ship.debug = False
+
+    def test_seats_and_modes(self):
+        st = lambda: self.t.state()["actor"]["state"]  # noqa: E731
+        try:
+            self.ship.seat = "gunner"
+            self.assertTrue(wait(lambda: st().get("crew_role") == "ACTOR_CREW_ROLE_GUNNER"))
+            self.ship.seat = "foot"
+            self.assertTrue(wait(lambda: st().get("locomotion") == "ACTOR_LOCOMOTION_STATE_ON_FOOT"))
+            self.assertNotIn("vehicle", self.t.state())                 # no vehicle sub-frame on foot
+            self.ship.seat, self.ship.op = "pilot", mock_game.T.ACTOR_OPERATOR_MODE_MINING
+            self.assertTrue(wait(lambda: st().get("operator_mode") == "ACTOR_OPERATOR_MODE_MINING"))
+        finally:
+            self.ship.seat, self.ship.op = "pilot", mock_game.T.ACTOR_OPERATOR_MODE_FLIGHT
+
+    def test_place_changes_and_death(self):
+        chain = lambda: [h["id"] for h in self.t.state()["actor"]["state"]["location"]["hierarchy"]]  # noqa: E731
+        self.assertEqual(chain(), ["stanton", "hurston", "lorville"])
+        n0 = max([e["n"] for e in self.t.state()["events"]] or [0])
+        try:
+            self.ship.place = 3
+            self.assertTrue(wait(lambda: chain() == ["stanton", "arccorp", "area18"]))
+            self.ship.dead = True
+            self.ship.events.append(mock_game.T.GameEvent.GAME_EVENT_TYPE_ACTOR_DEAD)
+            self.assertTrue(wait(lambda: self.t.state()["actor"]["vitals"]["health"]["current"] == 0))
+            self.ship.dead = False
+            self.ship.events.append(mock_game.T.GameEvent.GAME_EVENT_TYPE_ACTOR_RESPAWN)
+            ev = wait(lambda: [e["type"] for e in self.t.state()["events"] if e["n"] > n0][-2:] == ["actor_dead", "actor_respawn"])
+            self.assertTrue(ev)
+        finally:
+            self.ship.place, self.ship.dead = 0, False
+
+    def test_frozen_stream_ages(self):
+        self.ship.frozen = True
+        try:
+            self.assertTrue(wait(lambda: self.t.state()["age_ms"] > 600))
+        finally:
+            self.ship.frozen = False
+        self.assertTrue(wait(lambda: self.t.state()["age_ms"] < 300))
+
     def test_contract_kept_then_cleared(self):
         c = lambda: self.t.state()["actor"]["state"].get("tracked_contract", {}).get("details")  # noqa: E731
         self.assertEqual(wait(c)["title"], "Deliver cargo to Area18")

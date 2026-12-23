@@ -139,16 +139,72 @@ input[type=text], input[type=search] { flex:1; }
 @keyframes edgef { 0%,100% { opacity:0; } 40%,60% { opacity:1; } }
 #glow { position:fixed; inset:0; pointer-events:none; z-index:49; display:none; box-shadow:inset 0 0 0 3px var(--red); }
 #glow.amber { box-shadow:inset 0 0 0 3px var(--amber); }
+/* readouts drawn another way: a 60 s graph or a tape (tap to switch) */
+.xv { display:none; }
+.xs > :not(.xv) { display:none !important; }
+.xs > .xv { display:block; }
+.ro.xs { grid-column:span 2; }
+.xh { display:flex; align-items:baseline; gap:6px; text-align:left; }
+.xh b { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; margin-left:auto; }
+.xh small { color:var(--dim); font-size:9px; }
+.xs .xv svg { display:block; width:100%; max-width:none; height:58px; margin:2px 0 0; }
+.xh .lbl { margin:0; display:inline; }
+.gauges > .xs { grid-column:1 / -1; }
+.bars { align-items:start; }
+.xr { display:flex; justify-content:space-between; color:var(--dim); font-size:9px; font-variant-numeric:tabular-nums; }
+.gauge.xs, .bar.xs, .card.xs { padding:5px 8px; }
+[data-ro] { cursor:pointer; }
+
+/* stale: no fresh frame for 5 s; the last values stay, greyed */
+body.stale main, body.stale #where, body.stale #ship { filter:grayscale(1); opacity:.5; }
+#stl { color:#000; background:var(--amber); border-color:var(--amber); font-weight:700; }
+
+/* hold layers: a button at the left edge for the left thumb, the layer for the right */
+#row { display:flex; flex:1; min-height:0; }
+#rail { display:none; flex:none; width:56px; flex-direction:column; justify-content:center; gap:8px; padding:8px 4px; border-right:1px solid var(--line); touch-action:none; }
+body.rail #rail { display:flex; }
+.rb { background:var(--panel); border:1px solid var(--line); color:var(--ink); border-radius:10px; min-height:72px; font:inherit; font-size:10px; font-weight:700;
+  letter-spacing:.03em; padding:4px 2px; touch-action:none; -webkit-touch-callout:none; overflow-wrap:anywhere; }
+.rb.on { border-color:var(--cyan); color:var(--cyan); background:#0d2533; }
+#layer { position:fixed; top:0; bottom:0; right:0; left:56px; z-index:40; display:none; flex-direction:column; gap:6px; padding:8px;
+  background:rgba(7,11,16,.97); border-left:2px solid var(--cyan); touch-action:none; overflow:hidden; }
+#layer.on { display:flex; }
+#layer .lh { display:flex; justify-content:space-between; color:var(--cyan); font-weight:700; letter-spacing:.06em; font-size:12px; flex:none; }
+#layer .lh small { color:var(--dim); font-weight:400; letter-spacing:0; }
+#layer .keys { overflow-y:auto; touch-action:pan-y; }
+#layer .key { min-height:56px; font-size:12px; }
+.pad { flex:1; min-height:120px; border:1px dashed #2d4256; border-radius:14px; position:relative; touch-action:none;
+  background:repeating-linear-gradient(0deg, transparent 0 39px, #0f1924 39px 40px), repeating-linear-gradient(90deg, transparent 0 39px, #0f1924 39px 40px); }
+.pad .hint { position:absolute; left:0; right:0; bottom:10px; text-align:center; color:var(--dim); font-size:11px; pointer-events:none; }
+.pad.held { border-color:var(--amber); }
+.pad .fk { position:absolute; top:8px; left:10px; font-weight:700; color:var(--amber); font-size:12px; pointer-events:none; }
+.lay-row { display:flex; align-items:center; gap:6px; padding:5px 0; border-bottom:1px solid var(--line); }
+.lay-row span { flex:1; } .lay-row .btn { padding:6px 10px; }
+
+/* arrival banners and the tint while dead or downed */
+#banner { position:fixed; left:50%; top:90px; transform:translateX(-50%); z-index:46; pointer-events:none; display:none; max-width:86vw;
+  padding:8px 16px; border:1px solid var(--cyan); border-radius:10px; background:#000d; color:var(--cyan);
+  font-weight:700; font-size:15px; letter-spacing:.08em; text-transform:uppercase; text-align:center; overflow-wrap:anywhere; }
+#banner.on { display:block; }
+#banner.left { color:var(--dim); border-color:var(--dim); } #banner.arr { color:var(--green); border-color:var(--green); }
+#banner.blink { animation:bl .45s steps(1) 3; } @keyframes bl { 50% { opacity:.15; } }
+#dead { position:fixed; inset:0; pointer-events:none; z-index:45; display:none; background:rgba(120,8,20,.32);
+  box-shadow:inset 0 0 140px 30px rgba(255,40,60,.45); }
+body.dead #dead { display:block; animation:dp 3s ease-in-out infinite; } @keyframes dp { 50% { background:rgba(120,8,20,.22); } }
+#dead span { position:absolute; left:0; right:0; top:42%; text-align:center; font-size:26px; font-weight:800; letter-spacing:.2em; color:#ffb3bb; }
 /* the Thor's 1080 px lower screen: same layout, bigger */
 @media (min-width:900px) { html { zoom:1.2; } }
-@media (prefers-reduced-motion:reduce) { #edge.go { animation:edgef 1.2s ease-in-out 1; } }
+@media (prefers-reduced-motion:reduce) { #edge.go { animation:edgef 1.2s ease-in-out 1; } #banner.blink, body.dead #dead { animation:none; } }
 </style>
 </head>
 <body class="down">
-<div id="edge"></div><div id="glow"></div>
-<div id="bar"><span id="dot"></span><span id="ship">Star Citizen</span><span id="mm" class="pill" hidden></span><span id="alerts"></span><span id="where"></span><button id="gear" aria-label="Alert settings">&#9881;</button></div>
+<div id="edge"></div><div id="glow"></div><div id="dead"><span></span></div><div id="banner"></div>
+<div id="bar"><span id="dot"></span><span id="ship">Star Citizen</span><span id="mm" class="pill" hidden></span><span id="stl" class="pill" hidden>STALE</span><span id="alerts"></span><span id="where"></span><button id="gear" aria-label="Settings">&#9881;</button></div>
 <nav><button data-t="fly" class="on">FLIGHT</button><button data-t="mis">MISSION</button><button data-t="deck">DECK</button><button data-t="me">ME</button><button data-t="all">ALL</button></nav>
 <div id="msg">Connecting…</div>
+<div id="row">
+<div id="rail"></div>
+<div id="layer"></div>
 <main>
   <section id="fly" class="tab on split3">
     <div>
@@ -158,12 +214,14 @@ input[type=text], input[type=search] { flex:1; }
         <div class="gauge" id="g-g"></div>
       </div>
       <div class="grid" style="margin-top:6px">
-        <div class="ro"><small id="altl">Alt</small><b id="alt">–</b></div>
-        <div class="ro"><small>VSI m/s</small><b id="vsi">–</b></div>
+        <div class="ro" id="ro-alt"><small>Altitude</small><b id="alt">–</b></div>
+        <div class="ro" id="ro-ralt"><small>Radar alt</small><b id="ralt">–</b></div>
+        <div class="ro" id="ro-vsi"><small>VSI m/s</small><b id="vsi">–</b></div>
         <div class="ro"><small>Air kg/m³</small><b id="atm">–</b></div>
+        <div class="ro" id="ro-fps"><small>Game FPS</small><b id="fps">–</b></div>
       </div>
       <div class="duo">
-        <div class="card shield" id="shield"></div>
+        <div class="card shield" id="shield"><div id="shieldv"></div></div>
         <div class="card"><svg class="compass" id="compass" viewBox="0 0 100 100"></svg><div style="text-align:center"><span class="lbl">Heading</span> <b id="hdg">–</b></div></div>
       </div>
       <div class="bars">
@@ -195,6 +253,7 @@ input[type=text], input[type=search] { flex:1; }
     <div>
       <div class="card" id="mloc"><span class="lbl">Location</span><div class="note">–</div></div>
       <div class="card" id="seat"><span class="lbl">Seat</span><div class="note">–</div></div>
+      <div class="card" id="gamec"><span class="lbl">Game</span><div class="note">–</div></div>
     </div>
   </section>
   <section id="deck" class="tab">
@@ -224,14 +283,19 @@ input[type=text], input[type=search] { flex:1; }
     <div id="alertset"></div>
     <div class="row"><button class="btn" id="testflash">Test flash</button></div>
     <div class="note">Not in the game's telemetry, so not offered: interdiction, missile lock on a target (only the incoming-missile warning), ammo counts and power levels (only on/off per system).</div>
+    <h3>Readouts</h3>
+    <div class="note">How each readout is drawn. Tapping a readout on the Flight tab switches it too. Graphs show the last 60 seconds and are kept only while this page is open.</div>
+    <div id="roset"></div>
   </section>
 </main>
+</div>
 <div id="toast"></div>
-<!-- The pages a new phone starts with. One action per button; nothing that can end the ship or the
-     seat (self-destruct, eject, emergency exit). tests/test_sct_page.py checks both. -->
+<!-- The pages a new phone starts with, and the ones an older saved deck gains. One action per button;
+     nothing that can end the ship or the seat (self-destruct, eject, emergency exit).
+     tests/test_sct_page.py checks both. "act" is the activity that brings the page up by itself. -->
 <script type="application/json" id="default-pages">
 {"pages": [
-  {"id": "pilot", "name": "Pilot", "role": "pilot", "ship": "", "cols": 4, "buttons": [
+  {"id": "pilot", "name": "PILOT", "act": "pilot", "ship": "", "cols": 4, "buttons": [
     {"a": "v_flightready", "label": "Flight ready"}, {"a": "v_power_toggle", "label": "Power"},
     {"a": "v_toggle_landing_system", "label": "Gear"}, {"a": "v_lights", "label": "Lights"},
     {"a": "v_master_mode_cycle", "label": "NAV / SCM"}, {"a": "v_toggle_qdrive_engagement", "label": "QT engage"},
@@ -240,14 +304,45 @@ input[type=text], input[type=search] { flex:1; }
     {"a": "v_weapon_countermeasure_decoy_launch", "label": "Decoy"}, {"a": "v_weapon_countermeasure_noise_launch", "label": "Noise"},
     {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}, {"a": "v_toggle_all_doors", "label": "Doors"},
     {"a": "v_toggle_all_doorlocks", "label": "Lock"}, {"a": "v_power_toggle_shields", "label": "Shields"}]},
-  {"id": "gunner", "name": "Gunner", "role": "gunner", "ship": "", "cols": 3, "buttons": [
+  {"id": "ship", "name": "SHIP", "act": "crew", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_flightready", "label": "Flight ready"}, {"a": "v_power_toggle", "label": "Power"},
+    {"a": "v_lights", "label": "Lights"}, {"a": "v_toggle_all_doors", "label": "Doors"},
+    {"a": "v_toggle_all_doorlocks", "label": "Lock"}, {"a": "v_toggle_all_portlocks", "label": "Port locks"},
+    {"a": "v_set_refuel_mode", "label": "Refuel"}, {"a": "v_enter_remote_turret_1", "label": "Turret 1"},
+    {"a": "v_enter_remote_turret_2", "label": "Turret 2"}, {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}]},
+  {"id": "gunner", "name": "WEP", "act": "gunner", "ship": "", "cols": 3, "buttons": [
     {"a": "v_set_guns_mode", "label": "Guns"}, {"a": "v_weapon_cycle_preset_fwd", "label": "Next preset"},
+    {"a": "v_weapon_gimbals_state_toggle", "label": "Gimbals"}, {"a": "v_weapon_staggered_fire_toggle", "label": "Staggered"},
     {"a": "v_weapon_countermeasure_decoy_launch", "label": "Decoy"}, {"a": "v_weapon_countermeasure_noise_launch", "label": "Noise"},
-    {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}, {"a": "v_lights", "label": "Lights"}]},
-  {"id": "foot", "name": "On foot", "role": "foot", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_enter_remote_turret_1", "label": "Turret 1"}, {"a": "v_enter_remote_turret_2", "label": "Turret 2"},
+    {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}]},
+  {"id": "ifcs", "name": "IFCS", "act": "", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_ifcs_speed_limiter_toggle", "label": "Limiter"}, {"a": "v_ifcs_speed_limiter_up", "label": "Limit +", "hold": 500},
+    {"a": "v_ifcs_speed_limiter_down", "label": "Limit −", "hold": 500}, {"a": "v_ifcs_vector_decoupling_toggle", "label": "Decoupled"},
+    {"a": "v_ifcs_toggle_gforce_safety", "label": "G-safe"}, {"a": "v_ifcs_toggle_esp", "label": "ESP"},
+    {"a": "v_ifcs_proximity_assist_toggle", "label": "Prox assist"}, {"a": "v_ifcs_stability_toggle", "label": "Stability"},
+    {"a": "v_ifcs_gravity_compensation_toggle", "label": "Grav comp"}, {"a": "v_ifcs_reset_gmeter_max", "label": "Reset G"}]},
+  {"id": "foot", "name": "SELF", "act": "foot", "ship": "", "cols": 3, "buttons": [
     {"a": "mobiglas", "label": "mobiGlas"}, {"a": "v_starmap", "label": "Star map"},
     {"a": "toggleEquipHelmet", "label": "Helmet"}, {"a": "toggle_flashlight", "label": "Flashlight"},
-    {"a": "visor_wipe", "label": "Visor wipe"}]}
+    {"a": "visor_wipe", "label": "Visor wipe"}, {"a": "pc_pit_inventory", "label": "Inventory"}]},
+  {"id": "mine", "name": "MINE", "act": "mining", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_set_mining_mode", "label": "Mining mode"}, {"a": "v_mining_use_consumable1", "label": "Module 1"},
+    {"a": "v_mining_use_consumable2", "label": "Module 2"}, {"a": "v_mining_use_consumable3", "label": "Module 3"},
+    {"a": "v_toggle_mining_laser_type", "label": "Laser type"}, {"a": "v_mining_use_permanent_modifier", "label": "Modifier"},
+    {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}, {"a": "v_atc_request", "label": "Request landing"}]},
+  {"id": "salv", "name": "SALV", "act": "salvage", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_set_salvage_mode", "label": "Salvage mode"}, {"a": "v_salvage_toggle_gimbal_mode", "label": "Gimbal"},
+    {"a": "v_salvage_cycle_modifiers_left", "label": "Left head"}, {"a": "v_salvage_cycle_modifiers_right", "label": "Right head"},
+    {"a": "v_salvage_focus_fracture", "label": "Fracture"}, {"a": "v_salvage_focus_disintegrate", "label": "Disintegrate"},
+    {"a": "v_salvage_increase_beam_spacing", "label": "Spacing +"}, {"a": "v_salvage_decrease_beam_spacing", "label": "Spacing −"},
+    {"a": "v_salvage_toggle_beam_spacing_axis", "label": "Beam axis"}, {"a": "tractor_beam_vehicle_increase_distance", "label": "Tractor out"},
+    {"a": "tractor_beam_vehicle_decrease_distance", "label": "Tractor in"}, {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}]},
+  {"id": "scan", "name": "SCAN", "act": "scanning", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_set_scan_mode", "label": "Scan mode"}, {"a": "v_scanning_trigger_scan", "label": "Scan", "hold": 1000},
+    {"a": "v_inc_scan_focus_level", "label": "Focus +"}, {"a": "v_dec_scan_focus_level", "label": "Focus −"},
+    {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}, {"a": "v_atc_request", "label": "Request landing"},
+    {"a": "v_target_hail", "label": "Hail"}]}
 ]}
 </script>
 <script>
@@ -426,17 +521,15 @@ function renderCockpit(s) {
   const g = ins.g_meter;
   gauge('g-g', g ? Math.abs(g.current) / 9 : 0, g ? fx(g.current, 1) : '–', g ? 'peak ' + fx(g.max, 1) : '',
     g ? (Math.abs(g.current) > 7 ? 'crit' : Math.abs(g.current) > 5 ? 'warn' : '') : '');
-  const useRadar = ins.radar_altitude !== undefined && ins.radar_altitude > 0 && ins.radar_altitude < 2000;
-  $('altl').textContent = useRadar ? 'Radar alt' : 'Altitude';
-  const altv = useRadar ? ins.radar_altitude : ins.altitude;
-  $('alt').textContent = hasV && altv !== undefined ? fx(altv) + ' m' : '–';
+  $('alt').textContent = hasV && ins.altitude !== undefined ? dist(ins.altitude) : '–';
+  $('ralt').textContent = hasV && ins.radar_altitude !== undefined && ins.radar_altitude > 0 ? dist(ins.radar_altitude) : '–';
   const vsi = ins.vertical_speed_indicator;
   $('vsi').textContent = hasV ? (vsi > 0.5 ? '▲' : vsi < -0.5 ? '▼' : '') + fx(Math.abs(vsi || 0)) : '–';
   $('atm').textContent = hasV ? fx(ins.atmospheric_density, 2) : '–';
   $('hdg').textContent = hasV ? fx(ins.heading) + '°' : '–';
   $('compass').innerHTML = compassSvg(hasV ? ins.heading || 0 : undefined);
   const sh = v.shields;
-  $('shield').innerHTML = sh ? shieldSvg((sh.faces || []).map(clamp), clamp(sh.level)) : shieldSvg([], undefined).replace('Shields', 'No shields');
+  $('shieldv').innerHTML = sh ? shieldSvg((sh.faces || []).map(clamp), clamp(sh.level)) : shieldSvg([], undefined).replace('Shields', 'No shields');
   bar('b-hull', v.health !== undefined ? v.health : 0, v.health !== undefined ? fx(v.health * 100) + '%' : '–', 0.5, 0.25);
   bar('b-h2', ins.hydrogen_fuel || 0, hasV ? fx((ins.hydrogen_fuel || 0) * 100) + '%' : '–');
   bar('b-qf', ins.quantum_fuel || 0, ins.quantum_fuel !== undefined ? fx(ins.quantum_fuel * 100) + '%' : '–');
@@ -505,7 +598,7 @@ function renderMission(s) {
   const hier = (loc.hierarchy || []).map(h => h.display_name).filter(Boolean);
   const cs = st.crime_stat || 0;
   $('mloc').innerHTML = `<span class="lbl">Location</span>` + (hier.length ? `<ul class="crumbs">${hier.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : '<div class="note">Unknown (or hidden from the star map)</div>') +
-    `<div class="kv"><span>Law</span><span>${loc.jurisdiction ? esc(loc.jurisdiction.display_name) : 'none'}${loc.armistice_zone ? '<span class="badge">ARMISTICE</span>' : ''}</span>` +
+    `<div class="kv"><span>Pilot</span><span>${esc(st.player_name || '–')}</span><span>Law</span><span>${loc.jurisdiction ? esc(loc.jurisdiction.display_name) : 'none'}${loc.armistice_zone ? '<span class="badge">ARMISTICE</span>' : ''}</span>` +
     `<span>CrimeStat</span><span>${cs ? `<span class="badge bad">${cs}</span>` : '0'}</span></div>`;
   const role = ROLE(s);
   $('seat').innerHTML = `<span class="lbl">Seat</span><div class="kv">` +
@@ -513,10 +606,29 @@ function renderMission(s) {
     `<span>Ship</span><span>${esc(v.name || '–')}${v.manufacturer ? ' · ' + esc(v.manufacturer) : ''}</span>` +
     `<span>Seat</span><span>${esc(st.seat_name || '–')}</span><span>Role</span><span>${esc(role || '–')}</span>` +
     `<span>Mode</span><span>${esc((OPM(s) || '–').replace(/_/g, ' '))}</span></div>`;
+  renderGame(s);
+}
+// Frame stats come only while server.game.telemetry.debug.displayinfo is on.
+const DEBUG_HOW = 'Debug stats off. To see them, add <code>server.game.telemetry.debug.displayinfo=1</code> to user.cfg in the game folder (or type it in the console).';
+function renderGame(s) {
+  const d = (s.game || {}).debug;
+  $('fps').textContent = d && d.fps ? fx(d.fps) : 'off';
+  if (!d) { $('gamec').innerHTML = `<span class="lbl">Game</span><div class="note">${DEBUG_HOW}</div>`; return; }
+  const n = d.network, sv = d.server, vr = d.vram;
+  $('gamec').innerHTML = `<span class="lbl">Game</span><div class="kv">` +
+    `<span>Frame rate</span><span><b>${fx(d.fps)}</b> fps · ${fx(d.frame_time_ms, 1)} ms</span>` +
+    `<span>Threads</span><span>main ${fx(d.main_thread_ms, 1)} · render ${fx(d.render_thread_ms, 1)}${d.gpu_ms !== undefined ? ' · GPU ' + fx(d.gpu_ms, 1) : ''} ms</span>` +
+    (vr ? `<span>Video memory</span><span>${fx(vr.used_mb / 1024, 1)} / ${fx(vr.budget_mb / 1024, 1)} GB</span>` : '') +
+    (n ? `<span>Network</span><span>${fx(n.ping_ms)} ms ping · ${fx(n.packet_loss_percent, 1)}% loss</span>` : '') +
+    (sv ? `<span>Server</span><span>${fx(sv.fps)} fps · ${sv.hitch_count || 0} hitches</span>` : '') +
+    (d.shard_name || d.shard_id ? `<span>Shard</span><span>${esc(d.shard_name || d.shard_id)}</span>` : '') + '</div>';
 }
 
 // ---- deck: Ryi's own button pages, kept in this phone's localStorage only ------------------
-const ROLES = [['', 'Any seat'], ['pilot', 'Pilot'], ['gunner', 'Gunner'], ['crew', 'Crew'], ['foot', 'On foot / EVA']];
+// The activity that brings a page up by itself ('' = only by hand).
+const ACTS = [['', 'None (by hand only)'], ['pilot', 'Pilot seat'], ['crew', 'Crew seat'], ['gunner', 'Gunner seat'], ['foot', 'On foot / EVA'],
+  ['mining', 'Mining'], ['salvage', 'Salvage'], ['scanning', 'Scanning']];
+const LAYER_IDS = ['emotes', 'pit', 'pad', 'interact'];
 const NAME_OK = /^[A-Za-z0-9_.\-]{1,80}$/;
 // Every button is exactly one action name, with a label and an optional hold. Anything else is dropped.
 function cleanButton(b) {
@@ -526,43 +638,66 @@ function cleanButton(b) {
 }
 function cleanPage(p, i) {
   if (!p || typeof p !== 'object') return null;
+  const act = p.act !== undefined ? p.act : p.role;        // decks saved before v2 called it "role"
   return { id: String(p.id || 'p' + Date.now() + i).slice(0, 40), name: String(p.name || 'Page').slice(0, 24),
-    role: ROLES.some(r => r[0] === p.role) ? p.role : '', ship: String(p.ship || '').slice(0, 80),
+    act: ACTS.some(r => r[0] === act) ? act : '', ship: String(p.ship || '').slice(0, 80),
     cols: Math.max(2, Math.min(6, parseInt(p.cols, 10) || 4)),
     buttons: (Array.isArray(p.buttons) ? p.buttons : []).map(cleanButton).filter(Boolean).slice(0, 48) };
 }
 const DEFAULTS = () => JSON.parse($('default-pages').textContent).pages.map(cleanPage);
+const cleanLayers = l => Array.isArray(l) ? l.filter((x, i) => LAYER_IDS.includes(x) && l.indexOf(x) === i) : LAYER_IDS.slice();
+// A saved deck is kept: an older one gains the starting pages it doesn't have (by id) and the layers.
 function loadDeck() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem('sct.deck.v1')); } catch (e) { d = null; }
-  const pages = d && Array.isArray(d.pages) ? d.pages.map(cleanPage).filter(Boolean) : DEFAULTS();
-  return { pages: pages.length ? pages : DEFAULTS(), cur: d && d.cur, follow: d ? d.follow !== false : true };
+  let pages = d && Array.isArray(d.pages) ? d.pages.map(cleanPage).filter(Boolean) : DEFAULTS();
+  if (!pages.length) pages = DEFAULTS();
+  if (d && d.v !== 2) for (const p of DEFAULTS()) if (!pages.some(x => x.id === p.id)) pages.push(p);
+  return { v: 2, pages, cur: d && d.cur, follow: d ? d.follow !== false : true, layers: cleanLayers(d && d.v === 2 ? d.layers : null) };
 }
-let DECK = loadDeck(), EDIT = false, SEL = -1, CTX = '', ARM = null;
+let DECK = loadDeck(), EDIT = false, SEL = -1, ARM = null;
 const saveDeck = () => localStorage.setItem('sct.deck.v1', JSON.stringify(DECK));
+saveDeck();
 const curPage = () => DECK.pages.find(p => p.id === DECK.cur) || DECK.pages[0];
-// Which pages fit the seat: ship and role both set and matching first, then ship, then role.
-function matchScore(p, s) {
-  const cls = V(s).class_name || '', role = ROLE(s);
-  if (p.ship && p.ship !== cls) return -1;
-  if (p.role && p.role !== role) return -1;
-  return (p.ship ? 2 : 0) + (p.role ? 1 : 0);
+
+// ---- which page the activity calls for (display only: it never sends anything) -------------
+// A sub-mode (mining, salvage, scanning) beats the seat, in any seat; a crew seat falls back to the
+// pilot page, a gunner seat to the crew page and then the pilot page. null = can't tell: stay.
+function activity(s) {
+  const st = (s.actor || {}).state || {}, loco = en(st.locomotion, 'ACTOR_LOCOMOTION_STATE_'), role = en(st.crew_role, 'ACTOR_CREW_ROLE_');
+  if (loco === 'on_foot' || loco === 'eva') return ['foot'];
+  if (loco !== 'seated' && !s.vehicle) return null;
+  const seat = role === 'pilot' ? ['pilot'] : role === 'gunner' ? ['gunner', 'crew', 'pilot'] : ['crew', 'pilot'];
+  const op = OPM(s);
+  return ['mining', 'salvage', 'scanning'].includes(op) ? [op].concat(seat) : seat;
 }
-// Display only: when the seat changes and "follow seat" is on, show the best page for it.
-function followSeat(s) {
-  const ctx = (V(s).class_name || '') + '|' + ROLE(s);
-  if (ctx === CTX) return; CTX = ctx;
-  if (EDIT) return;
-  let best = null, sc = 0;
-  if (DECK.follow) for (const p of DECK.pages) { const m = matchScore(p, s); if (m > sc) { sc = m; best = p; } }
-  if (best) DECK.cur = best.id;
-  drawDeck();          // also re-marks which pages fit this seat
+function resolvePage(s) {
+  const chain = activity(s); if (!chain) return null;
+  const cls = V(s).class_name || '';
+  for (const a of chain) {
+    const fit = DECK.pages.filter(p => p.act === a && (!p.ship || p.ship === cls));
+    if (fit.length) return (fit.find(p => p.ship) || fit[0]).id;
+  }
+  return null;
+}
+// The page shown changes only when the page the activity calls for changes and has held for 1 s.
+// A page picked by hand stays until then. Frozen while dead, loading, in the menu or offline.
+let RES = null, PEND = null, PENDT = 0;
+function followActivity(s, steady, now) {
+  if (!steady) return;
+  const want = resolvePage(s);
+  if (want === null) { PEND = null; return; }
+  if (want !== PEND) { PEND = want; PENDT = now; }
+  if (PEND === RES || now - PENDT < 1000) return;
+  RES = PEND;
+  if (DECK.follow && !EDIT && DECK.cur !== RES) { DECK.cur = RES; SEL = -1; saveDeck(); }
+  drawDeck();          // also re-marks the page that fits
 }
 function drawDeck() {
   const page = curPage();
   $('pages').innerHTML = '';
   for (const p of DECK.pages) {
-    const c = document.createElement('button'); c.className = 'chip' + (p === page ? ' on' : '') + (matchScore(p, S) > 0 ? ' match' : '');
+    const c = document.createElement('button'); c.className = 'chip' + (p === page ? ' on' : '') + (p.id === RES ? ' match' : '');
     c.textContent = p.name; c.addEventListener('click', () => { DECK.cur = p.id; SEL = -1; saveDeck(); drawDeck(); }); $('pages').appendChild(c);
   }
   const e = document.createElement('button'); e.className = 'chip tool' + (EDIT ? ' on' : ''); e.textContent = EDIT ? 'Done' : 'Edit';
@@ -593,13 +728,17 @@ function drawEditor(page) {
       : '<div class="note">Tap a button to rename, move or remove it (or tap its ×).</div>') +
     `<div class="card"><span class="lbl">Page</span>` +
     `<div class="row"><label>Name</label><input type="text" id="p-name" maxlength="24" value="${esc(page.name)}"></div>` +
-    `<div class="row"><label>Seat</label><select id="p-role">${ROLES.map(([k, n]) => `<option value="${k}"${k === page.role ? ' selected' : ''}>${n}</option>`).join('')}</select>` +
+    `<div class="row"><label>Shows for</label><select id="p-act">${ACTS.map(([k, n]) => `<option value="${k}"${k === page.act ? ' selected' : ''}>${n}</option>`).join('')}</select>` +
     `<label>Columns</label><select id="p-cols">${[2, 3, 4, 5, 6].map(n => `<option${n === page.cols ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` +
     `<div class="row"><label>Ship</label><input type="text" id="p-ship" placeholder="any ship" value="${esc(page.ship)}"><button class="btn" id="p-this">This ship</button></div>` +
     `<div class="row"><button class="btn" id="p-pl">← Move page</button><button class="btn" id="p-pr">Move page →</button></div>` +
     `<div class="row"><button class="btn go" id="p-new">New page</button><button class="btn" id="p-dup">Copy page</button><button class="btn warn" id="p-del">${ARM === 'del' ? 'Tap again to delete' : 'Delete page'}</button></div>` +
-    `<label class="toggle"><span>Follow seat<small>Show the page that fits the ship and seat when they change</small></span><input type="checkbox" id="p-follow"${DECK.follow ? ' checked' : ''}></label>` +
+    `<label class="toggle"><span>Follow what I'm doing<small>Show the page for the seat, mining, salvage or scanning when that changes (after 1 s). A page you pick stays until then.</small></span><input type="checkbox" id="p-follow"${DECK.follow ? ' checked' : ''}></label>` +
     `<div class="row"><button class="btn warn" id="p-reset">${ARM === 'reset' ? 'Tap again: back to the starting pages' : 'Reset all pages'}</button></div></div>` +
+    `<div class="card"><span class="lbl">Hold layers</span><div class="note">Buttons at the left edge. Hold one with the left thumb and its layer covers the screen until you let go.</div>` +
+    LAYER_IDS.slice().sort((x, y) => (DECK.layers.indexOf(x) + 1 || 99) - (DECK.layers.indexOf(y) + 1 || 99)).map(id => { const i = DECK.layers.indexOf(id);
+      return `<div class="lay-row"><input type="checkbox" data-ly="${id}"${i >= 0 ? ' checked' : ''}><span>${esc(LAYERS[id].name)}<small class="note" style="display:block;margin:0">${esc(LAYERS[id].about)}</small></span>` +
+        (i >= 0 ? `<button class="btn" data-lu="${id}">↑</button><button class="btn" data-ld="${id}">↓</button>` : '') + '</div>'; }).join('') + '</div>' +
     `<div class="card picker"><span class="lbl">Add a button</span><div class="row"><input type="search" id="pk-q" placeholder="Search the game's actions" value="${esc(drawEditor.q || '')}"></div><div id="pk-list"></div></div>`;
   const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
   const move = to => { const [x] = page.buttons.splice(SEL, 1); SEL = Math.max(0, Math.min(page.buttons.length, to)); page.buttons.splice(SEL, 0, x); saveDeck(); drawDeck(); };
@@ -609,7 +748,13 @@ function drawEditor(page) {
   on('e-right', 'click', () => move(SEL + 1)); on('e-last', 'click', () => move(page.buttons.length));
   on('e-del', 'click', () => { page.buttons.splice(SEL, 1); SEL = -1; saveDeck(); drawDeck(); });
   on('p-name', 'change', e => { page.name = e.target.value.slice(0, 24) || 'Page'; saveDeck(); drawDeck(); });
-  on('p-role', 'change', e => { page.role = e.target.value; saveDeck(); drawDeck(); });
+  on('p-act', 'change', e => { page.act = e.target.value; RES = null; PEND = null; saveDeck(); drawDeck(); });
+  for (const c of ed.querySelectorAll('[data-ly]')) c.addEventListener('change', () => {
+    DECK.layers = c.checked ? DECK.layers.concat(c.dataset.ly) : DECK.layers.filter(x => x !== c.dataset.ly); saveDeck(); drawRail(); drawDeck(); });
+  const ml = (id, d) => { const i = DECK.layers.indexOf(id), j = i + d; if (i < 0 || j < 0 || j >= DECK.layers.length) return;
+    DECK.layers.splice(i, 1); DECK.layers.splice(j, 0, id); saveDeck(); drawRail(); drawDeck(); };
+  for (const c of ed.querySelectorAll('[data-lu]')) c.addEventListener('click', () => ml(c.dataset.lu, -1));
+  for (const c of ed.querySelectorAll('[data-ld]')) c.addEventListener('click', () => ml(c.dataset.ld, 1));
   on('p-cols', 'change', e => { page.cols = parseInt(e.target.value, 10); saveDeck(); drawDeck(); });
   on('p-ship', 'change', e => { page.ship = e.target.value.trim(); saveDeck(); drawDeck(); });
   on('p-this', 'click', () => { page.ship = V(S).class_name || ''; if (!page.ship) toast('Not in a ship'); saveDeck(); drawDeck(); });
@@ -708,6 +853,293 @@ function renderAlerts(s, live) {
   $('alerts').innerHTML = active.slice(0, 3).map(([id, label, col]) => `<span class="${col}">${esc({ misl: 'MISSILE', hit: 'HIT', shields: 'SHIELDS', face: 'FACE', hull: 'HULL', o2: 'O₂', hp: 'HEALTH', major: 'WARN', h2: 'H₂', qf: 'QT FUEL', prox: 'PROX', boost: 'BOOST' }[id] || label)}</span>`).join('');
 }
 
+// ---- readouts as a number, a 60 s graph or a tape -----------------------------------------
+// [id, element, label, unit, value(state) -> number|undefined, tape: fixed [lo, hi] or a window width]
+const INS = s => s.vehicle ? (FL(s).instruments || {}) : {};
+const P100 = x => x === undefined || x === null ? undefined : x * 100;
+const RO = [
+  ['spd', 'g-spd', 'Speed', 'm/s', s => s.vehicle ? Math.abs(INS(s).speed || 0) : undefined, 200],
+  ['alt', 'ro-alt', 'Altitude', 'm', s => INS(s).altitude, 1000],
+  ['ralt', 'ro-ralt', 'Radar alt', 'm', s => { const r = INS(s).radar_altitude; return r > 0 ? r : undefined; }, 400],
+  ['vsi', 'ro-vsi', 'Vertical speed', 'm/s', s => s.vehicle ? INS(s).vertical_speed_indicator || 0 : undefined, 60],
+  ['g', 'g-g', 'G', 'G', s => (INS(s).g_meter || {}).current, [-3, 9]],
+  ['boost', 'g-boost', 'Boost', '%', s => P100((INS(s).boost || {}).reserves), [0, 100]],
+  ['h2', 'b-h2', 'Hydrogen', '%', s => s.vehicle ? P100(INS(s).hydrogen_fuel || 0) : undefined, [0, 100]],
+  ['qf', 'b-qf', 'Quantum fuel', '%', s => P100(INS(s).quantum_fuel), [0, 100]],
+  ['hull', 'b-hull', 'Hull', '%', s => P100(V(s).health), [0, 100]],
+  ['shield', 'shield', 'Shields', '%', s => { const sh = V(s).shields; return sh ? P100(clamp(sh.level)) : undefined; }, [0, 100]],
+  ['fps', 'ro-fps', 'Game FPS', 'fps', s => ((s.game || {}).debug || {}).fps, [0, 144]],
+];
+const STYLES = ['base', 'graph', 'tape'], STYLE_NAME = { base: 'Ring / number', graph: 'Graph (60 s)', tape: 'Tape' };
+let ROPT = {}; try { ROPT = JSON.parse(localStorage.getItem('sct.ro.v1')) || {}; } catch (e) { ROPT = {}; }
+const roStyle = id => STYLES.includes(ROPT[id]) ? ROPT[id] : 'base';
+const HIST = {};                // id -> [[t, value]], the last 60 s, in memory only
+for (const [id, el, label] of RO) {
+  const e = $(el); e.dataset.ro = id; HIST[id] = [];
+  const x = document.createElement('div'); x.className = 'xv';
+  x.innerHTML = `<div class="xh"><span class="lbl">${esc(label)}</span><b>–</b></div><svg preserveAspectRatio="none"></svg><div class="xr"><span></span><span></span></div>`;
+  e.appendChild(x);
+  e.addEventListener('click', () => setStyle(id, STYLES[(STYLES.indexOf(roStyle(id)) + 1) % STYLES.length]));
+}
+function setStyle(id, st) {
+  ROPT[id] = st; localStorage.setItem('sct.ro.v1', JSON.stringify(ROPT));
+  drawRoSet(); drawRo(S, Date.now());
+}
+function drawRoSet() {
+  $('roset').innerHTML = RO.map(([id, , label]) => `<div class="row"><label style="min-width:100px">${esc(label)}</label><select data-rs="${id}">` +
+    STYLES.map(st => `<option value="${st}"${roStyle(id) === st ? ' selected' : ''}>${STYLE_NAME[st]}</option>`).join('') + '</select></div>').join('');
+  for (const c of document.querySelectorAll('[data-rs]')) c.addEventListener('change', () => setStyle(c.dataset.rs, c.value));
+}
+drawRoSet();
+const roFmt = (u, v) => v === undefined ? '–' : u === 'm' ? dist(v) : fx(v, u === 'G' ? 1 : 0) + (u === '%' ? '%' : '');
+function pushHist(s, now) {
+  for (const [id, , , , get] of RO) {
+    const h = HIST[id], v = get(s);
+    if (v !== undefined && v !== null && !isNaN(v)) h.push([now, Number(v)]);
+    while (h.length && now - h[0][0] > 60000) h.shift();
+  }
+}
+const niceStep = r => { const p = Math.pow(10, Math.floor(Math.log10(r || 1))), m = r / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+function graphSvg(h, now, fixed, W) {
+  const pts = h.filter(p => now - p[0] <= 60000);
+  if (pts.length < 2) return ['', 'collecting…', ''];
+  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+  if (Array.isArray(fixed)) { lo = Math.min(lo, fixed[0]); hi = Math.max(hi, fixed[1]); }
+  if (hi - lo < 1e-6) { if (lo >= 0 && lo < 1) { lo = 0; hi = 1; } else { hi += 1; lo -= 1; } }
+  const X = t => (W - (now - t) / 60000 * W).toFixed(1), Y = v => (56 - (v - lo) / (hi - lo) * 54).toFixed(1);
+  const line = pts.map(p => X(p[0]) + ',' + Y(p[1])).join(' ');
+  const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#2a3644" stroke-dasharray="3 3"/>` : '';
+  return [`<rect width="${W}" height="58" fill="#0b121a"/>${zero}<polyline points="${line}" fill="none" stroke="#3fd0ff" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`,
+    '60 s', `low ${fx(lo, hi - lo < 10 ? 1 : 0)} · high ${fx(hi, hi - lo < 10 ? 1 : 0)}`];
+}
+// A horizontal tape: the scale slides under a fixed pointer, or (for a fixed range) the pointer moves.
+// The bar from the pointer is where the value is heading over the next 3 s.
+function tapeSvg(h, v, span, unit, W) {
+  if (v === undefined) return [`<rect width="${W}" height="58" fill="#0b121a"/>`, '', ''];
+  const fixed = Array.isArray(span), lo = fixed ? span[0] : v - span / 2, hi = fixed ? span[1] : v + span / 2;
+  const X = x => ((x - lo) / (hi - lo) * W), step = niceStep((hi - lo) / 6);
+  let t = `<rect width="${W}" height="58" fill="#0b121a"/>`;
+  for (let x = Math.ceil(lo / step) * step; x <= hi + 1e-9; x += step) {
+    const px = X(x).toFixed(1);
+    t += `<line x1="${px}" x2="${px}" y1="30" y2="44" stroke="#6f8396" stroke-width="1"/>`;
+    if (px > 12 && px < W - 12) t += `<text x="${px}" y="55" font-size="9" fill="#6f8396" text-anchor="middle">${unit === 'm' && Math.abs(x) >= 1e4 ? fx(x / 1000) + 'k' : fx(x, step < 1 ? 1 : 0)}</text>`;
+    const mid = X(x + step / 2);
+    if (mid < W) t += `<line x1="${mid.toFixed(1)}" x2="${mid.toFixed(1)}" y1="36" y2="44" stroke="#2a3644" stroke-width="1"/>`;
+  }
+  const px = Math.max(0, Math.min(W, X(v)));
+  const old = h.filter(p => h[h.length - 1][0] - p[0] <= 3000)[0];
+  if (old && h.length > 1) {
+    const dt = (h[h.length - 1][0] - old[0]) / 1000, rate = dt > 0.5 ? (v - old[1]) / dt : 0;
+    const to = Math.max(0, Math.min(W, X(v + rate * 3)));
+    if (Math.abs(to - px) > 1) t += `<rect x="${Math.min(px, to).toFixed(1)}" y="20" width="${Math.abs(to - px).toFixed(1)}" height="6" fill="#45e08a" opacity=".8"/>`;
+  }
+  t += `<line x1="0" x2="${W}" y1="44" y2="44" stroke="#2a3644"/>` +
+    `<path d="M${px.toFixed(1)} 30 l-6 -10 h12 z" fill="#3fd0ff"/><line x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="28" y2="46" stroke="#3fd0ff" stroke-width="2"/>`;
+  return [t, fixed ? fx(lo) + '–' + fx(hi) : '±' + fx(span / 2), 'bar: next 3 s'];
+}
+function drawRo(s, now) {
+  for (const [id, el, , unit, get, span] of RO) {
+    const e = $(el), st = roStyle(id);
+    e.classList.toggle('xs', st !== 'base');
+    if (st === 'base') continue;
+    const v = get(s), x = e.querySelector('.xv'), svg = x.querySelector('svg'), W = Math.max(100, Math.round(svg.clientWidth || 300));
+    x.querySelector('b').textContent = roFmt(unit, v);
+    const [body, l, r] = st === 'graph' ? graphSvg(HIST[id], now, span, W) : tapeSvg(HIST[id], v, span, unit, W);
+    svg.setAttribute('viewBox', `0 0 ${W} 58`); svg.innerHTML = body;
+    const xr = x.querySelectorAll('.xr span'); xr[0].textContent = l; xr[1].textContent = r;
+  }
+}
+
+// ---- arrivals, and the red tint while dead or downed --------------------------------------
+// The place chain changes after it has held for 0.5 s: ENTERED (2 s) a new place, LEFT (3 s) when the
+// new chain is the old one cut short, ARRIVED (3 s) when a quantum jump ends.
+const PL = { chain: null, pk: null, pend: null, pt: 0, qt: '', dest: '' };
+let BANT = 0;
+function banner(text, cls, ms) {
+  const b = $('banner'); b.textContent = text; b.className = ''; void b.offsetWidth; b.className = 'on ' + cls;
+  clearTimeout(BANT); BANT = setTimeout(() => { b.className = ''; }, ms);
+}
+function places(s, now) {
+  const h = ((((s.actor || {}).state || {}).location || {}).hierarchy || []).filter(x => x && (x.id || x.display_name));
+  if (h.length && h.length <= 16) {
+    const c = h.map(x => ({ id: String(x.id || x.display_name), n: String(x.display_name || x.id).toUpperCase() })), k = c.map(x => x.id).join('/');
+    if (PL.chain === null) PL.chain = c;                 // where the page starts: no banner
+    else if (k === PL.chain.map(x => x.id).join('/')) PL.pk = null;
+    else if (k !== PL.pk) { PL.pk = k; PL.pend = c; PL.pt = now; }
+    else if (now - PL.pt >= 500) {
+      const old = PL.chain; PL.chain = c; PL.pk = null;
+      if (c.length < old.length && c.every((x, i) => x.id === old[i].id)) banner('LEFT ' + old[old.length - 1].n, 'left', 3000);
+      else banner('ENTERED ' + c[c.length - 1].n, 'blink', 2000);
+    }
+  }
+  const qt = V(s).quantum_travel, q = qt ? en(qt.state, 'QUANTUM_TRAVEL_STATE_') || '' : '';
+  if (qt && qt.destination && qt.destination.display_name) PL.dest = qt.destination.display_name;
+  if (PL.qt === 'traveling' && /^(idle|cooldown|off)$/.test(q)) banner('ARRIVED' + (PL.dest ? ' ' + PL.dest : ''), 'arr', 3000);
+  if (q) PL.qt = q; else if (!s.vehicle) PL.qt = '';
+}
+// Dead from a dead/downed event or health at 0; alive again on spawn/respawn, health back above 0, or after 30 s.
+const LIFE = { n: null, dead: '', at: 0, hp: null, dhp: null };
+function life(s, now) {
+  const evs = s.events || [], maxN = evs.reduce((m, e) => Math.max(m, e.n || 0), 0);
+  if (LIFE.n !== null && maxN >= LIFE.n) for (const e of evs) if ((e.n || 0) > LIFE.n) {
+    if (/dead|downed/.test(e.type)) { LIFE.dead = /dead/.test(e.type) ? 'DEAD' : 'DOWNED'; LIFE.at = now; }
+    if (/spawn/.test(e.type)) LIFE.dead = '';
+  }
+  if (s.connected) LIFE.n = maxN;
+  const g = ((s.actor || {}).vitals || {}).health, hp = g ? g.current || 0 : undefined;     // a 0 is left out of the frame
+  if (hp !== undefined && hp <= 0 && LIFE.dead !== 'DEAD') { LIFE.dead = 'DEAD'; LIFE.at = now; }
+  if (LIFE.dead && LIFE.hp !== null && LIFE.hp <= 0 && hp > 0) LIFE.dead = '';
+  // There is no "revived" event: downed ends when health climbs back above its lowest since downed.
+  if (LIFE.dead === 'DOWNED' && hp !== undefined) {
+    if (LIFE.dhp !== null && hp > LIFE.dhp + 5) LIFE.dead = '';
+    else LIFE.dhp = LIFE.dhp === null ? hp : Math.min(LIFE.dhp, hp);
+  }
+  if (LIFE.dead !== 'DOWNED') LIFE.dhp = null;
+  if (hp !== undefined) LIFE.hp = hp;
+  if (LIFE.dead && now - LIFE.at > 30000 && !(hp <= 0)) LIFE.dead = '';
+  document.body.classList.toggle('dead', !!LIFE.dead);
+  $('dead').firstChild.textContent = LIFE.dead;
+}
+
+// ---- input for the hold layers: the stream's own input if the app offers it, else the helper --
+// window.RGC2Input (the Moonlight app, while a stream runs) sends through the stream. Without it,
+// POST /sys/input on the helper: events batched, at most one request per animation frame.
+// Buttons 1 left, 2 middle, 3 right; scroll 120 = one notch; key is a Windows virtual-key code.
+const VK_F = 0x46;
+const IN = { q: [], raf: 0, busy: false, held: new Set(), keep: 0 };
+function bridge() {
+  const b = window.RGC2Input;
+  try { return b && typeof b.mouseMove === 'function' && (typeof b.live !== 'function' || b.live()) ? b : null; } catch (e) { return null; }
+}
+function inEv(e) {
+  if (e.t === 'btn' || e.t === 'key') { const k = e.t + (e.b || e.vk); if (e.down) IN.held.add(k); else IN.held.delete(k); }
+  const b = bridge();
+  if (b) {
+    try { if (e.t === 'move') b.mouseMove(e.dx, e.dy); else if (e.t === 'btn') b.mouseButton(e.b, e.down);
+      else if (e.t === 'scroll') b.scroll(e.dy); else if (e.t === 'key') b.key(e.vk, e.down); } catch (x) { /* the app went away */ }
+    return;
+  }
+  const last = IN.q[IN.q.length - 1];
+  if (e.t === 'move' && last && last.t === 'move') { last.dx += e.dx; last.dy += e.dy; }
+  else if (e.t === 'scroll' && last && last.t === 'scroll') last.dy += e.dy;
+  else IN.q.push(e);
+  if (!IN.raf) IN.raf = requestAnimationFrame(() => { IN.raf = 0; inFlush(); });
+}
+function inFlush(extra) {
+  if (IN.busy && !extra) { if (!IN.raf) IN.raf = requestAnimationFrame(() => { IN.raf = 0; inFlush(); }); return; }
+  if (!IN.q.length && !extra) return;
+  const body = Object.assign({ events: IN.q.splice(0, 64) }, extra || {});
+  IN.busy = true;
+  fetch(BASE + 'sys/input', { method: 'POST', keepalive: true, body: JSON.stringify(body),
+    headers: { 'X-Sys': '1', 'X-Helper-Key': KEY(), 'Content-Type': 'application/json' } })
+    .then(r => { if (r.status === 404 && !inFlush.warned) { inFlush.warned = true; toast('This helper has no mouse input (Windows only)'); }
+      else if (r.status === 401) toast('Needs the helper key'); })
+    .catch(() => {}).finally(() => { IN.busy = false; if (IN.q.length && !IN.raf) IN.raf = requestAnimationFrame(() => { IN.raf = 0; inFlush(); }); });
+}
+// Let go of everything held: F and any button. Safe to call any number of times.
+function inRelease() {
+  const was = IN.held.size;
+  for (const k of [...IN.held]) inEv(k[0] === 'k' ? { t: 'key', vk: Number(k.slice(3)), down: false } : { t: 'btn', b: Number(k.slice(3)), down: false });
+  IN.held.clear();
+  const b = bridge();
+  if (b) { try { if (typeof b.releaseAll === 'function') b.releaseAll(); } catch (e) { /* gone */ } return; }
+  if (IN.raf) { cancelAnimationFrame(IN.raf); IN.raf = 0; }
+  if (was || IN.q.length) { IN.busy = false; inFlush({ release: true }); }
+}
+// While F is held through the helper, a "keep" every 5 s stops its 30 s safety release.
+setInterval(() => { if (IN.held.size && !bridge()) inEv({ t: 'keep' }); }, 5000);
+
+// ---- hold layers: press and hold a button at the left edge; let go and the view is as it was ----
+const LAYERS = {
+  emotes: { name: 'Emotes', rail: 'EMOTE', about: 'The game’s emotes. One tap, one emote.', keys: a => /emote/.test(a.category || '') },
+  pit: { name: 'PIT', rail: 'PIT', about: 'Player interaction choices (the PIT wheel), one tap each.', keys: a => /player_choice/.test(a.category || '') },
+  pad: { name: 'Trackpad', rail: 'PAD', about: 'One finger moves the mouse, tap clicks; two fingers scroll, a two-finger tap right-clicks.' },
+  interact: { name: 'Interact', rail: 'F + PAD', about: 'Holds F on the PC while it is up, with the trackpad: point at a choice and tap.', f: true },
+};
+const LY = { id: null, pid: null, btn: null };
+function drawRail() {
+  const r = $('rail'); r.innerHTML = '';
+  document.body.classList.toggle('rail', DECK.layers.length > 0);
+  for (const id of DECK.layers) {
+    const b = document.createElement('button'); b.className = 'rb'; b.textContent = LAYERS[id].rail; b.dataset.ly = id;
+    b.addEventListener('pointerdown', ev => {
+      if (LY.id) return;                                    // one layer at a time
+      ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch (e) { /* not capturable */ }
+      openLayer(id, ev.pointerId, b);
+    });
+    const end = ev => { if (LY.pid === ev.pointerId) closeLayer(); };
+    b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
+    b.addEventListener('contextmenu', ev => ev.preventDefault());
+    r.appendChild(b);
+  }
+}
+function openLayer(id, pid, btn) {
+  const L = LAYERS[id], box = $('layer');
+  LY.id = id; LY.pid = pid; LY.btn = btn; btn.classList.add('on');
+  box.innerHTML = `<div class="lh"><span>${esc(L.name.toUpperCase())}</span><small>let go to close</small></div>`;
+  if (L.keys) {
+    const list = ACTIONS.filter(a => L.keys(a) && !DANGER.test(a.name));
+    const grid = document.createElement('div'); grid.className = 'keys';
+    for (const a of list) grid.appendChild(key(pretty(a.name.replace(/^emote_/, '')), a.name, 0));
+    if (!list.length) grid.innerHTML = `<div class="note" style="grid-column:1/-1">${ACTIONS.length ? 'The game offers none of these here.' : 'The game’s action list isn’t here yet.'}</div>`;
+    box.appendChild(grid);
+  } else {
+    const pad = document.createElement('div'); pad.className = 'pad' + (L.f ? ' held' : '');
+    pad.innerHTML = (L.f ? '<span class="fk">F HELD</span>' : '') + `<span class="hint">${esc(L.about)}</span>`;
+    box.appendChild(pad); padInit(pad);
+    if (L.f) inEv({ t: 'key', vk: VK_F, down: true });
+  }
+  box.classList.add('on');
+}
+function closeLayer() {
+  if (!LY.id) return;
+  inRelease();
+  $('layer').classList.remove('on'); $('layer').innerHTML = '';
+  if (LY.btn) LY.btn.classList.remove('on');
+  LY.id = LY.pid = LY.btn = null;
+}
+// Anything that can lose the hold closes the layer, and with it lets go of F.
+addEventListener('pagehide', closeLayer);
+addEventListener('blur', closeLayer);
+document.addEventListener('visibilitychange', () => { if (document.hidden) closeLayer(); });
+// Buttons on a layer act on lifting the finger that pressed them (the other thumb is holding the
+// layer, so the browser may not make a click of it). The browser's own clicks are dropped.
+$('layer').addEventListener('click', ev => { if (ev.isTrusted) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+const LT = new Map();
+$('layer').addEventListener('pointerdown', ev => { const b = ev.target.closest('.key'); if (b) LT.set(ev.pointerId, { b, x: ev.clientX, y: ev.clientY }); });
+$('layer').addEventListener('pointerup', ev => {
+  const t = LT.get(ev.pointerId); LT.delete(ev.pointerId);
+  if (t && Math.hypot(ev.clientX - t.x, ev.clientY - t.y) < 14 && ev.target.closest('.key') === t.b && LY.id) t.b.click();
+});
+$('layer').addEventListener('pointercancel', ev => LT.delete(ev.pointerId));
+// The trackpad: one finger moves, a tap clicks; two fingers scroll, a two-finger tap right-clicks.
+function padInit(pad) {
+  const P = new Map(); let multi = false, acc = 0, t0 = 0, moved = 0;
+  const gain = d => d * (1.4 + Math.min(2, Math.abs(d) / 12));         // a little acceleration
+  pad.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); try { pad.setPointerCapture(ev.pointerId); } catch (e) { /* fine */ }
+    if (!P.size) { multi = false; moved = 0; t0 = performance.now(); acc = 0; }
+    P.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (P.size >= 2) multi = true;
+  });
+  pad.addEventListener('pointermove', ev => {
+    const p = P.get(ev.pointerId); if (!p) return;
+    const dx = ev.clientX - p.x, dy = ev.clientY - p.y; p.x = ev.clientX; p.y = ev.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (P.size === 1 && !multi) { const mx = Math.round(gain(dx)), my = Math.round(gain(dy)); if (mx || my) inEv({ t: 'move', dx: mx, dy: my }); }
+    else if (P.size >= 2) { acc += dy / P.size; while (Math.abs(acc) >= 24) { const n = acc > 0 ? 1 : -1; inEv({ t: 'scroll', dy: 120 * n }); acc -= 24 * n; } }
+  });
+  const up = (ev, cancel) => {
+    if (!P.delete(ev.pointerId) || P.size) return;
+    if (cancel || moved > 12 || performance.now() - t0 > 300) return;
+    const b = multi ? 3 : 1;                                             // one tap = one click
+    inEv({ t: 'btn', b, down: true }); inEv({ t: 'btn', b, down: false });
+  };
+  pad.addEventListener('pointerup', ev => up(ev, false));
+  pad.addEventListener('pointercancel', ev => up(ev, true));
+}
+drawRail();
+
 // ---- the frame ----------------------------------------------------------------------------
 function renderDeckLights(s) {
   for (const b of document.querySelectorAll('#deckgrid .key[data-a]')) {
@@ -717,17 +1149,25 @@ function renderDeckLights(s) {
     b.querySelector('.s').textContent = SUB[a] ? (SUB[a](s) || '') : '';
   }
 }
+let LSEQ = null, LSEQT = 0;
 function render(s) {
   S = s;
-  const age = s.age_ms, live = s.connected && age !== null && age < 2000;
-  $('dot').className = live ? 'ok' : (s.connected ? 'stale' : '');
+  const now = Date.now(), age = s.age_ms, live = s.connected && age !== null && age !== undefined && age < 2000;
+  // stale: connected, but no new frame for 5 s. The last values stay on screen, greyed.
+  if (s.seq !== LSEQ) { LSEQ = s.seq; LSEQT = now; }
+  const stale = !!s.connected && age !== null && age !== undefined && (age >= 5000 || now - LSEQT >= 5000);
+  document.body.classList.toggle('stale', stale); $('stl').hidden = !stale;
+  $('dot').className = live && !stale ? 'ok' : (s.connected ? 'stale' : '');
   const g = s.game || {};
   let down = null;
   if (!s.connected) down = s.error || 'Not connected to the game';
   else if (g.state && g.state !== 'in_game') down = g.state === 'loading' ? 'Loading…' : 'In the main menu';
-  else if (!live) down = 'No fresh data from the game';
+  else if (age === null || age === undefined) down = 'No data from the game yet';
   document.body.classList.toggle('down', !!down);
   if (down) $('msg').textContent = down;
+  const fresh = live && !stale && !down;
+  if (fresh) { pushHist(s, now); places(s, now); }
+  life(s, now);
   const v = V(s);
   $('ship').textContent = v.name || (s.actor ? 'On foot' : 'Star Citizen');
   const mm = en((v.master_mode || {}).mode, 'VEHICLE_MASTER_MODE_');
@@ -756,9 +1196,10 @@ function render(s) {
     b.classList.toggle('na', !!OFFERED && !OFFERED.has(action));
     b.querySelector('.s').textContent = sub ? (sub(s) || '') : '';
   }
-  followSeat(s);
+  drawRo(s, now);
+  followActivity(s, fresh && !g.menu_open && !LIFE.dead, now);
   if (!EDIT) renderDeckLights(s);
-  renderAlerts(s, live && !down && !g.menu_open);
+  renderAlerts(s, fresh && !g.menu_open);
 }
 
 async function poll() {

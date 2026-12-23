@@ -23,6 +23,10 @@ try:
 except Exception:
     sysctl = None
 try:
+    import sysinput      # mouse and a held F for the Star Citizen page's trackpad layers (/sys/input)
+except Exception:
+    sysinput = None
+try:
     import sc as scactions   # Star Citizen action list (/sc/actions)
 except ImportError:
     scactions = None
@@ -295,7 +299,8 @@ def health():
                "log": LOGINFO["path"], "ages": ages, "beatAge": ba, "posAge": ages.get("pos"),
                "aurasAge": ages.get("auras"), "loggedOut": logged_out,
                "gameLive": bool(live) and not logged_out,
-               "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions), ("sct", sct)) if on is not None],
+               "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions), ("sct", sct),
+                                                     ("input", sysinput if sysinput is not None and sysinput.INPUT.available() else None)) if on is not None],
                "needsKey": helper_key() is not None}
         return out
 
@@ -428,6 +433,18 @@ class H(BaseHTTPRequestHandler):
         key = helper_key()
         if key and not hmac.compare_digest(self.headers.get('X-Helper-Key', '').encode(), key.encode()):
             self.send_error(401, 'Needs the helper key'); return
+        if p == '/sys/input':
+            if sysinput is None or not sysinput.INPUT.available():
+                self.send_error(404); return
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                a = json.loads(self.rfile.read(min(n, 16384)) or b'{}')
+                if a.get('release'): sysinput.INPUT.release_all()
+                body = json.dumps({"ok": True, "used": sysinput.INPUT.batch(a.get('events', []))}).encode()
+            except Exception as ex:
+                body = json.dumps({"ok": False, "error": str(ex)}).encode()
+            self.send_response(200); self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
         if not ((p.startswith('/sys/') and sysctl is not None) or (p.startswith('/steam/') and steam is not None)
                 or (p.startswith('/sct/') and sct is not None)):
             self.send_error(404); return

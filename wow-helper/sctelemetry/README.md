@@ -56,26 +56,58 @@ rules before it sends anything.
 | `GET /sct/actions` | `{actions: [...]}` (`?fresh` asks the game again) |
 | `GET /sct/health` | `health()` |
 | `POST /sct/action` | `{name, hold_ms?}` → `trigger()`. Needs `X-Sys: 1`, and `X-Helper-Key` when a key is set |
+| `POST /sys/input` | the helper's own route (`wow_helper.py` with `sysinput.py`, not this package): `{events: [...], release?}` for the trackpad layers. Same headers. 404 where there is no backend (not Windows) |
 
 The page polls `state.json` every 200 ms (every 2 s when hidden). It lights each button from
 telemetry (gear, lights, power, shields, doors, limiter, operator mode and the rest) and dims buttons
 the game isn't offering. When there is no connection it dims itself and says why. It sends the key
 from `window.HELPER_KEY`, or from `?key=` given once, which it then remembers.
 
-- **Flight**: gauges for speed, boost and G; radar altitude, vertical speed, air density; shields
+- **Flight**: gauges for speed, boost and G; altitude, radar altitude, vertical speed, air density; shields
   per face (1, 2 or 4), heading, hull, hydrogen and quantum fuel; the ten annunciator lamps, the
   nine power switches and the IFCS settings; the weapon preset, each weapon's state and the decoy
   and noise counts. The proto has no ammo counts and no power levels, only on/off.
+  FPS and frame time come from `game.debug`, which the game sends only with
+  `server.game.telemetry.debug.displayinfo=1` in `user.cfg`; without it the readout says "off"
+  and the Mission tab says how to turn it on.
+- **Readout styles**: speed, altitude, radar altitude, vertical speed, G, boost, hydrogen,
+  quantum fuel, hull, shields and FPS can each show as the plain number, a 60 s history graph or
+  a tape (a sliding scale with a bar for where the value is heading over the next 3 s). Tap a
+  readout to cycle, or set each in the gear panel's Readouts list (`sct.ro.v1`). The history is
+  kept in memory only, for the last 60 s.
 - **Mission**: the tracked contract (title, giver, current objective, objectives done of total,
   time left), quantum travel (state, destination, ETA, distance, spool, calibration, fuel), the
-  location path with jurisdiction, armistice and CrimeStat, and the seat. The proto gives only
-  the current objective, not the full list.
+  pilot's name, the location path with jurisdiction, armistice and CrimeStat, and the seat; a
+  Game card with FPS, frame, thread and GPU times, VRAM, ping, packet loss and the server's frame
+  rate and shard. The proto gives only the current objective, not the full list.
 - **Deck**: pages of buttons, Stream Deck style, kept in the phone's `localStorage`
-  (`sct.deck.v1`), never on the PC. Edit adds buttons from the game's action list, renames,
-  reorders and removes them, and sets a hold time for holdable actions. A page can be tied to a
-  seat role or a ship; "Follow seat" only changes which page is shown, never sends anything.
-  Every button is one action. Self-destruct, eject and emergency exit are on no default page and
-  take two taps to add.
+  (`sct.deck.v1`, now `{v: 2, pages, cur, follow, layers}`; a saved v1 deck keeps its pages and
+  gains the new defaults it lacks), never on the PC. Edit adds buttons from the game's action list,
+  renames, reorders and removes them, and sets a hold time for holdable actions. Every button is
+  one action. Self-destruct, eject and emergency exit are on no default page and layer, and take
+  two taps to add.
+- **Following what you're doing**: each page can "show for" an activity: pilot seat (PILOT), crew
+  seat (SHIP), gunner seat (WEP), on foot or EVA (SELF), mining (MINE), salvage (SALV) or scanning
+  (SCAN); IFCS is by hand only. With "Follow what I'm doing" on, the deck shows the page for the
+  current activity (a ship-specific page first; a gunner with no WEP page falls back to crew, then
+  pilot) once it has held for 1 s. A page picked by hand stays until the activity changes. It
+  waits while the game menu is open, while dead or downed, and while the data is stale. It only
+  changes which page is shown; it never sends anything.
+- **Hold layers**: buttons down the left edge (configured in the Deck editor's Hold layers card:
+  which, and in what order). Hold one with a thumb and a layer covers the page; let go and the
+  page is as it was. Emotes and PIT list the game's emote and player-choice actions, one tap one
+  action. Trackpad: one finger moves the mouse (with acceleration), a tap clicks, two fingers
+  scroll, a two-finger tap right-clicks. Interact holds F on the PC while the layer is up, with the
+  trackpad, to point at an interaction and tap it. Input goes through `window.RGC2Input` (the
+  Moonlight app's stream, while one runs) or else `POST /sys/input`, batched once per frame. F is
+  let go on lifting, pointercancel, losing the pointer, blur, pagehide and the page being hidden;
+  the helper also lets go of anything held 30 s without a refresh (the page refreshes every 5 s
+  while held).
+- **Banners and the dead tint**: ENTERED / LEFT a place (from the location path, held 0.5 s),
+  ARRIVED when a quantum jump ends; the screen tints red with DEAD or DOWNED until respawn,
+  health returns, or 30 s. No blinking with reduced motion.
+- **Stale**: when no new frame has come for 5 s the page goes grey with a STALE pill, and
+  history, banners and page following stop until it is fresh again.
 - **Alerts**: a short flash at the screen edge (three pulses, under 3 Hz; a still glow with
   reduced motion) when a warning starts: incoming missile, hit, shields down, a shield face down,
   hull, oxygen or health low, downed, a major annunciator, CrimeStat up, hydrogen low (quantum
@@ -85,7 +117,9 @@ from `window.HELPER_KEY`, or from `?key=` given once, which it then remembers.
 ## Licence rules this follows (SDK LICENSE, `proto/SDK-LICENSE.txt`)
 
 - §4: one tap sends one action. Telemetry only lights buttons; it never triggers anything. No
-  macros, no automation. Self-destruct, eject and emergency exit are left off the default pages.
+  macros, no automation. Self-destruct, eject and emergency exit are left off the default pages
+  and every layer. Page following and banners are display only. Holding F while a layer is held
+  is a held key, not a sequence.
 - §5: telemetry stays on Ryi's own devices: the PC, and the phone over her tailnet. Nothing is
   stored, logged or sent to any other server.
 
@@ -102,7 +136,10 @@ Needs `grpcio` and `protobuf` 3.20 or newer (Freyia has grpcio 1.51.3 and protob
 `python tests/mock_game.py --port 2942 --passphrase test123` (from `wow-helper/`) stands in for the
 game: a Cutlass Black with actions that change its state, the same auth, rate limit, hold and menu
 rules. `--demo` adds a 40 s loop of warnings (missile, hit, a shield face down, low oxygen,
-downed) to see the alert flashes.
+downed) to see the alert flashes, and a 120 s loop through the activities: flying, a quantum jump
+that arrives at ArcCorp, mining, salvage, scanning, the crew and gunner seats, on foot, EVA, a
+death and respawn, with place changes for the banners. `--debug` sends `game.debug` frame stats
+(`--demo` turns it on), and `--seat pilot|crew|gunner|foot|eva` sets the starting seat.
 
 Tests, from `wow-helper/`: `python -m unittest discover -s tests`. Without grpc the telemetry
 tests skip and only the page checks run (`test_sct_page.py`); for all of them:

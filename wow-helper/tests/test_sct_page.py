@@ -54,6 +54,42 @@ class SctPage(unittest.TestCase):
     def test_no_blocking_dialogs(self):
         self.assertIsNone(re.search(r'\b(prompt|confirm|alert)\(', self.script))
 
+    def test_default_pages_cover_each_activity(self):
+        ids = {p['id']: p for p in self.defaults}
+        self.assertLessEqual({'pilot', 'ship', 'gunner', 'ifcs', 'foot', 'mine', 'salv', 'scan'}, set(ids))
+        acts = set(re.findall(r"\['([a-z]*)', '[^']*'\]", self.script.split('const ACTS', 1)[1].split(';', 1)[0]))
+        self.assertLessEqual({'', 'pilot', 'crew', 'gunner', 'foot', 'mining', 'salvage', 'scanning'}, acts)
+        for p in self.defaults:
+            self.assertIn(p.get('act', ''), acts, p['id'])
+        shown = [p['act'] for p in self.defaults if p.get('act')]
+        self.assertEqual(len(shown), len(set(shown)))            # one default page per activity
+
+    def test_layers_leave_out_dangerous_actions_and_one_tap_each(self):
+        body = self.script.split('function openLayer', 1)[1].split('function closeLayer', 1)[0]
+        self.assertIn('!DANGER.test(a.name)', body)
+        self.assertIn('key(', body)                              # a layer's buttons are the deck's own keys
+        self.assertNotIn('send(', body)
+
+    def test_held_f_is_always_let_go(self):
+        s = self.script
+        for hook in ("addEventListener('pagehide', closeLayer)", "addEventListener('blur', closeLayer)",
+                     "addEventListener('visibilitychange'", "addEventListener('pointercancel', end)",
+                     "addEventListener('lostpointercapture', end)"):
+            self.assertIn(hook, s)
+        close = s.split('function closeLayer', 1)[1].split('\n}', 1)[0]
+        self.assertIn('inRelease()', close)
+        self.assertIn('release: true', s.split('function inRelease', 1)[1].split('\n}', 1)[0])
+        # F (0x46) is the only key the page presses.
+        self.assertEqual(re.findall(r"t: 'key', vk: (\w+), down: true", s), ['VK_F'])
+        self.assertIn('const VK_F = 0x46', s)
+
+    def test_telemetry_only_displays(self):
+        # Following the activity picks a page to show; it never sends.
+        body = self.script.split('function followActivity', 1)[1].split('\nfunction ', 1)[0]
+        self.assertNotIn('send(', body)
+        self.assertNotIn('inEv(', body)
+        self.assertIn('debug.displayinfo=1', self.html)          # how to turn the FPS on
+
 
 if __name__ == '__main__':
     unittest.main()

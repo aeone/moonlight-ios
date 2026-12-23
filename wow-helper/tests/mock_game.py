@@ -5,10 +5,15 @@ UNAUTHENTICATED on a wrong one, frames every --interval ms, ListTriggerableActio
 TriggerGameAction with the 200 ms rate limit, holdable check and FILTERED while the menu is open.
 Actions change the fake ship (gear, lights, power, QT, modes, countermeasures) so the page's lit
 buttons can be seen. It also sends weapons, countermeasures, boost and a tracked contract, and with
---demo it runs a 40 s combat cycle (missile warning, hits, a shield face down, low oxygen, downed)
-so the page's alert flashes can be seen. Tests set the same Ship fields directly instead.
+--demo it runs a 120 s cycle: combat warnings (missile, hits, a shield face down, low oxygen,
+downed), a quantum jump that arrives at ArcCorp, mining, salvage and scanning, the crew and gunner
+seats, on foot and EVA, a death and a respawn, so the page's alerts, page switching, place banners
+and dead tint can be seen. --debug sends frame stats (game.debug), as
+server.game.telemetry.debug.displayinfo=1 does. --seat picks the seat. Tests set the same Ship
+fields directly instead (seat, op, place, debug, dead, frozen).
 
-  python3 tests/mock_game.py --port 2942 --passphrase test123 [--actions-off] [--menu] [--demo]
+  python3 tests/mock_game.py --port 2942 --passphrase test123 [--actions-off] [--menu] [--demo] [--debug]
+                             [--seat pilot|crew|gunner|foot|eva]
 """
 import argparse
 import math
@@ -41,11 +46,44 @@ ACTIONS = [
     ("v_weapon_countermeasure_noise_launch", "spaceship_weapons", False),
     ("v_weapon_cycle_preset_fwd", "spaceship_weapons", False), ("v_eject", "seat_general", False),
     ("mobiglas", "player", False), ("v_starmap", "player", False), ("toggleEquipHelmet", "player", False),
-    ("toggle_flashlight", "player", False), ("visor_wipe", "player", False), ("emote_wave", "player_emotes", False),
-]
+    ("toggle_flashlight", "player", False), ("visor_wipe", "player", False),
+    ("pc_pit_inventory", "player_choice", False), ("v_set_refuel_mode", "seat_general", False),
+    ("v_toggle_all_portlocks", "seat_general", False), ("v_enter_remote_turret_1", "seat_general", False),
+    ("v_enter_remote_turret_2", "seat_general", False), ("v_atc_loading_area_request", "spaceship_movement", False),
+    ("v_target_hail", "spaceship_target_hailing", False),
+    ("v_weapon_gimbals_state_toggle", "spaceship_weapons", False), ("v_weapon_staggered_fire_toggle", "spaceship_weapons", False),
+    ("v_ifcs_speed_limiter_up", "spaceship_movement", True), ("v_ifcs_speed_limiter_down", "spaceship_movement", True),
+    ("v_ifcs_reset_gmeter_max", "spaceship_movement", False), ("v_ifcs_toggle_esp", "spaceship_movement", False),
+    ("v_ifcs_proximity_assist_toggle", "spaceship_movement", False), ("v_ifcs_stability_toggle", "spaceship_movement", False),
+    ("v_ifcs_gravity_compensation_toggle", "spaceship_movement", False),
+    ("v_mining_use_consumable1", "spaceship_mining", False), ("v_mining_use_consumable2", "spaceship_mining", False),
+    ("v_mining_use_consumable3", "spaceship_mining", False), ("v_mining_use_permanent_modifier", "spaceship_mining", False),
+    ("v_toggle_mining_laser_type", "spaceship_mining", False),
+    ("v_salvage_toggle_gimbal_mode", "spaceship_salvage", False), ("v_salvage_cycle_modifiers_left", "spaceship_salvage", False),
+    ("v_salvage_cycle_modifiers_right", "spaceship_salvage", False), ("v_salvage_focus_fracture", "spaceship_salvage", False),
+    ("v_salvage_focus_disintegrate", "spaceship_salvage", False), ("v_salvage_increase_beam_spacing", "spaceship_salvage", False),
+    ("v_salvage_decrease_beam_spacing", "spaceship_salvage", False), ("v_salvage_toggle_beam_spacing_axis", "spaceship_salvage", False),
+    ("tractor_beam_vehicle_increase_distance", "spaceship_salvage", False),
+    ("tractor_beam_vehicle_decrease_distance", "spaceship_salvage", False),
+    ("v_scanning_trigger_scan", "spaceship_scanning", True), ("v_inc_scan_focus_level", "spaceship_scanning", False),
+    ("v_dec_scan_focus_level", "spaceship_scanning", False),
+] + [("emote_" + e, "player_emotes", False) for e in (
+    "agree angry atease attention blah bored bow burp cheer chicken clap come cry dance disagree failure flex flirt "
+    "gasp gloat greet laugh launch point rude salute sit sleep smell taunt threaten wait wave whistle").split()]
 OPMODE = {"v_set_guns_mode": T.ACTOR_OPERATOR_MODE_COMBAT, "v_set_mining_mode": T.ACTOR_OPERATOR_MODE_MINING,
           "v_set_salvage_mode": T.ACTOR_OPERATOR_MODE_SALVAGE, "v_set_scan_mode": T.ACTOR_OPERATOR_MODE_SCANNING,
-          "v_set_quantum_mode": T.ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION}
+          "v_set_quantum_mode": T.ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION, "v_set_refuel_mode": T.ACTOR_OPERATOR_MODE_REFUEL}
+PLACES = [(("stanton", "Stanton"), ("hurston", "Hurston"), ("lorville", "Lorville")),
+          (("stanton", "Stanton"), ("hurston", "Hurston")),
+          (("stanton", "Stanton"), ("arccorp", "ArcCorp")),
+          (("stanton", "Stanton"), ("arccorp", "ArcCorp"), ("area18", "Area18"))]
+QT_S = 24          # a quantum jump: 4 s spooling and aligning, 15 s travelling, then 5 s cooldown (arrived)
+# --demo: (start s, seat, operator mode, place) for each part of the 120 s cycle
+DEMO = [(0, "pilot", "FLIGHT", 0), (14, "pilot", "FLIGHT", 1), (18, "pilot", "QUANTUM_NAVIGATION", 1),
+        (42, "pilot", "FLIGHT", 2), (48, "pilot", "MINING", 2), (56, "pilot", "SALVAGE", 2),
+        (64, "pilot", "SCANNING", 2), (70, "crew", "INACTIVE", 2), (78, "gunner", "TURRET", 2),
+        (86, "foot", "INACTIVE", 3), (96, "eva", "INACTIVE", 3), (104, "foot", "INACTIVE", 3), (114, "pilot", "FLIGHT", 0)]
+SEATED = ("pilot", "crew", "gunner")
 
 
 class Ship:
@@ -61,6 +99,8 @@ class Ship:
         self.demo = False
         self.misl, self.hit, self.face_down, self.o2, self.downed = False, False, False, 98.0, False
         self.objective, self.tracking = 0, True
+        self.seat, self.place, self.debug, self.dead, self.frozen = "pilot", 0, False, False, False
+        self.qt_dest = 2         # where a jump arrives (a PLACES index)
         self.t0 = time.time()
         self.events = []
         self.last = {}
@@ -80,6 +120,9 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
         seq, sent_rev = 0, None
         self.s.events.append(T.GameEvent.GAME_EVENT_TYPE_ACTOR_ENTER_SEAT)
         while ctx.is_active():
+            if self.s.frozen:            # the game stops sending (a hitch, a long load): the page goes stale
+                time.sleep(self.iv)
+                continue
             seq += 1
             yield self.frame(seq, sent_rev != self.s.revision)
             sent_rev = self.s.revision
@@ -95,13 +138,42 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
                 if 32 <= c < 32.1 and not s.downed:
                     s.events.append(T.GameEvent.GAME_EVENT_TYPE_ACTOR_DOWNED)
                 s.downed = 32 <= c < 33
+                d = t % 120
+                part = [x for x in DEMO if x[0] <= d][-1]
+                if (part[1] in SEATED) != (s.seat in SEATED):
+                    s.events.append(T.GameEvent.GAME_EVENT_TYPE_ACTOR_ENTER_SEAT if part[1] in SEATED
+                                    else T.GameEvent.GAME_EVENT_TYPE_ACTOR_LEAVE_SEAT)
+                s.seat, s.place = part[1], part[3]
+                s.op = getattr(T, "ACTOR_OPERATOR_MODE_" + part[2])
+                s.qt, s.qt_t = 18 <= d < 18 + QT_S, s.t0 + (t - d) + 18
+                dead = 106 <= d < 111
+                if dead != s.dead:
+                    s.events.append(T.GameEvent.GAME_EVENT_TYPE_ACTOR_DEAD if dead else T.GameEvent.GAME_EVENT_TYPE_ACTOR_RESPAWN)
+                s.dead = dead
+            if s.qt and time.time() - s.qt_t >= QT_S:
+                s.qt = False
+            if s.qt and time.time() - s.qt_t >= QT_S - 5:
+                s.place = s.qt_dest          # arrived; the drive cools down
             f = api_pb2.TelemetryStreamResponse()
             f.header.sequence = seq
             f.header.game_time_unix_ms = int(time.time() * 1000)
             f.game.state = T.GAME_STATE_IN_GAME
             f.game.menu_open = s.menu
             f.game.game_mode = "SC_Default"
-            vs = f.vehicle.state
+            if s.debug:
+                g = f.game.debug
+                g.fps = 58 + 6 * math.sin(t / 2)
+                g.frame_time_ms = 1000.0 / g.fps
+                g.main_thread_ms, g.render_thread_ms, g.gpu_ms = 11.5 + math.sin(t), 9.8, 14.2 + 2 * math.sin(t / 3)
+                g.vram.used_mb, g.vram.budget_mb = 9800, 16000
+                g.network.ping_ms, g.network.packet_loss_percent = 38 + 4 * math.sin(t / 5), 0.0
+                g.network.bits_per_second_in, g.network.bits_per_second_out = 820000, 96000
+                g.server.fps, g.server.min_frame_time_ms, g.server.max_frame_time_ms, g.server.hitch_count = 12.0, 70, 140, 3
+                g.universe_time_unix_ms = int(time.time() * 1000)
+                g.shard_id, g.shard_name = "euw-1-042", "EUW 042"
+            seated = s.seat in SEATED
+            spare = api_pb2.TelemetryStreamResponse()      # on foot: built but not sent
+            vs = f.vehicle.state if seated else spare.vehicle.state
             vs.type = T.VEHICLE_TYPE_SPACESHIP
             vs.name, vs.class_name, vs.manufacturer = "Cutlass Black", "DRAK_Cutlass_Black", "Drake Interplanetary"
             vs.lights_enabled = s.lights
@@ -156,7 +228,7 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
                 an.shld = A.ANNUNCIATOR_STATE_MINOR_ON
             an.misl = A.ANNUNCIATOR_STATE_MAJOR_FLASHING if s.misl else nom
             an.hit = A.ANNUNCIATOR_STATE_MAJOR_ON if s.hit else nom
-            w = f.weapons
+            w = f.weapons if seated else spare.weapons
             w.preset_index = s.preset
             w.preset_name = ("All Weapons", "Guns", "Missiles")[s.preset % 3]
             w.settings.staggered_fire, w.settings.gimbals_locked = False, False
@@ -172,12 +244,14 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
             if s.qt:
                 q = vs.quantum_travel
                 el = time.time() - s.qt_t
-                q.state = T.QUANTUM_TRAVEL_STATE_TRAVELING if el > 4 else T.QUANTUM_TRAVEL_STATE_ALIGNING
+                trip = QT_S - 9
+                q.state = (T.QUANTUM_TRAVEL_STATE_COOLDOWN if el >= QT_S - 5 else T.QUANTUM_TRAVEL_STATE_TRAVELING if el > 4
+                           else T.QUANTUM_TRAVEL_STATE_ALIGNING)
                 q.spool_ratio = min(1.0, el / 4)
                 q.calibration_ratio = min(1.0, el / 3)
-                q.destination.id, q.destination.display_name = "ArcCorp", "ArcCorp"
-                q.eta_seconds = max(0.0, 60 - el)
-                q.remaining_distance_m = max(0.0, 9.1e9 * (1 - el / 60))
+                q.destination.id, q.destination.display_name = "arccorp", "ArcCorp"
+                q.eta_seconds = max(0.0, trip + 4 - el)
+                q.remaining_distance_m = max(0.0, 9.1e9 * (1 - max(0.0, el - 4) / trip))
             a = f.actor
             a.vitals.health.current, a.vitals.health.max = 92, 100
             a.vitals.oxygen.current, a.vitals.oxygen.max = s.o2, 100
@@ -186,9 +260,16 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
             a.vitals.body_temperature.current, a.vitals.body_temperature.max = 36.8, 42
             a.vitals.heart_rate = 72 + 6 * math.sin(t)
             st = a.state
-            st.locomotion, st.crew_role, st.operator_mode = T.ACTOR_LOCOMOTION_STATE_SEATED, T.ACTOR_CREW_ROLE_PILOT, s.op
-            st.seat_name, st.uec_balance, st.crime_stat, st.player_name = "Pilot", 1234567, 0, "Ryi"
-            for i, (pid, name) in enumerate((("stanton", "Stanton"), ("hurston", "Hurston"), ("lorville", "Lorville"))):
+            if seated:
+                st.locomotion, st.operator_mode = T.ACTOR_LOCOMOTION_STATE_SEATED, s.op
+                st.crew_role = {"pilot": T.ACTOR_CREW_ROLE_PILOT, "crew": T.ACTOR_CREW_ROLE_CREW,
+                                "gunner": T.ACTOR_CREW_ROLE_GUNNER}[s.seat]
+                st.seat_name = {"pilot": "Pilot", "crew": "Engineering", "gunner": "Top turret"}[s.seat]
+            else:
+                st.locomotion = T.ACTOR_LOCOMOTION_STATE_EVA if s.seat == "eva" else T.ACTOR_LOCOMOTION_STATE_ON_FOOT
+                st.operator_mode = T.ACTOR_OPERATOR_MODE_INACTIVE
+            st.uec_balance, st.crime_stat, st.player_name = 1234567, 0, "Ryi"
+            for pid, name in PLACES[s.place % len(PLACES)]:
                 h = st.location.hierarchy.add(); h.id, h.display_name = pid, name
             st.location.jurisdiction.id, st.location.jurisdiction.display_name = "hurston_dynamics", "Hurston Dynamics"
             st.location.armistice_zone = s.gear_down
@@ -205,6 +286,8 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
             a.environment.ambient_radiation_rate = 0.02
             if s.downed:
                 a.vitals.health.current = 8
+            if s.dead:
+                a.vitals.health.current = 0
             while s.events:
                 f.events.events.add().type = s.events.pop(0)
             return f
@@ -256,8 +339,8 @@ class Service(api_pb2_grpc.GameTelemetryServiceServicer):
 
 
 def serve(port=2942, passphrase="test123", interval_ms=50, actions_on=True, menu=False, bind="127.0.0.1",
-          demo=False):
-    ship = Ship(); ship.menu = menu; ship.demo = demo
+          demo=False, debug=False, seat="pilot"):
+    ship = Ship(); ship.menu = menu; ship.demo = demo; ship.debug = debug or demo; ship.seat = seat
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=16))
     api_pb2_grpc.add_GameTelemetryServiceServicer_to_server(Service(ship, passphrase, interval_ms, actions_on), server)
     port = server.add_insecure_port("%s:%d" % (bind, port))
@@ -272,8 +355,11 @@ if __name__ == "__main__":
     ap.add_argument("--interval", type=int, default=50)
     ap.add_argument("--actions-off", action="store_true")
     ap.add_argument("--menu", action="store_true")
-    ap.add_argument("--demo", action="store_true", help="cycle missile, hit, shield, oxygen and downed alerts")
+    ap.add_argument("--demo", action="store_true", help="a 120 s loop of alerts, seats, modes, places and a death")
+    ap.add_argument("--debug", action="store_true", help="send frame stats (game.debug)")
+    ap.add_argument("--seat", default="pilot", choices=SEATED + ("foot", "eva"))
     a = ap.parse_args()
-    srv, port, _ = serve(a.port, a.passphrase, a.interval, not a.actions_off, a.menu, demo=a.demo)
+    srv, port, _ = serve(a.port, a.passphrase, a.interval, not a.actions_off, a.menu, demo=a.demo, debug=a.debug,
+                         seat=a.seat)
     print("mock game telemetry on 127.0.0.1:%d" % port, flush=True)
     srv.wait_for_termination()
