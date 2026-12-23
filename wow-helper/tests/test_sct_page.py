@@ -90,6 +90,17 @@ class SctPage(unittest.TestCase):
         self.assertNotIn('inEv(', body)
         self.assertIn('debug.displayinfo=1', self.html)          # how to turn the FPS on
 
+    def test_nothing_scrolls_and_text_is_readable(self):
+        # No view scrolls: past what fits, the strip at the right picks a page (tests/sct_fit.py
+        # checks it in a browser at each screen size).
+        self.assertIsNone(re.search(r'overflow(-[xy])?\s*:\s*(auto|scroll)', self.html))
+        self.assertIn('id="side"', self.html)
+        self.assertIn('function layout(', self.script)
+        # no text under 11 px (svg font-size="" attributes scale with their gauge, so aren't counted)
+        sizes = re.findall(r'font-size:\s*(?:clamp\()?(\d+(?:\.\d+)?)px', self.html)
+        self.assertTrue(sizes)
+        self.assertGreaterEqual(min(float(s) for s in sizes), 11, sizes)
+
 
 if __name__ == '__main__':
     unittest.main()

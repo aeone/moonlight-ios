@@ -51,7 +51,7 @@ rules before it sends anything.
 
 | route | what |
 |---|---|
-| `GET /sct/` | the touch page (`web/sct.html`): Flight, Mission, Deck, Me and All tabs, from 340 px to the Thor's 1080 px |
+| `GET /sct/` | the touch page (`web/sct.html`): Flight, Mission, Deck, Me and All tabs; no view scrolls, from the 375x330 pane beside the stream up |
 | `GET /sct/state.json` | `state()` |
 | `GET /sct/actions` | `{actions: [...]}` (`?fresh` asks the game again) |
 | `GET /sct/health` | `health()` |
@@ -63,6 +63,12 @@ telemetry (gear, lights, power, shields, doors, limiter, operator mode and the r
 the game isn't offering. When there is no connection it dims itself and says why. It sends the key
 from `window.HELPER_KEY`, or from `?key=` given once, which it then remembers.
 
+- **Nothing scrolls**: each view is packed into pages that fit the screen. When a view has more
+  than one page, a strip of page buttons down the right edge picks one (it mirrors the hold rail on
+  the left; past what fits, its ▲ and ▼ move along the list). The deck's pages and its EDIT button
+  are always on the strip. A grid of buttons too big for one page (an All category, a deck page, a
+  hold layer) is cut into pages of as many buttons as fit, numbered 1/3, 2/3. Gauges and readouts
+  scale with the screen; no text is smaller than 11 px. Picking a page only changes what is shown.
 - **Flight**: gauges for speed, boost and G; altitude, radar altitude, vertical speed, air density; shields
   per face (1, 2 or 4), heading, hull, hydrogen and quantum fuel; the ten annunciator lamps, the
   nine power switches and the IFCS settings; the weapon preset, each weapon's state and the decoy
@@ -144,6 +150,12 @@ death and respawn, with place changes for the banners. `--debug` sends `game.deb
 Tests, from `wow-helper/`: `python -m unittest discover -s tests`. Without grpc the telemetry
 tests skip and only the page checks run (`test_sct_page.py`); for all of them:
 `PYTHONDONTWRITEBYTECODE=1 uv run --no-project --with grpcio --with protobuf python -m unittest discover -s tests`.
+`tests/test_sct_fit.py` also needs playwright and its Chromium (add `--with playwright`): it opens
+the page against the demo mock at the Thor (538x425, 468x500), the iPhone companion (402x780,
+874x360) and the pane beside the stream (375x330), and checks that no view, strip page, deck page
+in edit mode or hold layer scrolls or has text under 11 px. To see it, with the mock and helper running:
+`uv run --no-project --with playwright python tests/sct_fit.py http://127.0.0.1:8745/sct/ --out /tmp/sct-fit`
+saves a screenshot of each.
 
 ## Regenerating the stubs
 
