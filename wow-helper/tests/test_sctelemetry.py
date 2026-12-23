@@ -186,6 +186,17 @@ class ClientTest(unittest.TestCase):
 
 
 @needs_grpc
+class BackoffTest(unittest.TestCase):
+    def test_long_outage_does_not_overflow(self):
+        # Freyia, 2026-12-22: hours with telemetry off reached attempt 1025 and killed the thread
+        from sctelemetry.client import _backoff, BACKOFF_MAX, JITTER
+        for attempt in (0, 1, 5, 1025, 10**6):
+            d = _backoff(attempt)
+            self.assertLessEqual(d, BACKOFF_MAX * (1 + JITTER))
+            self.assertGreater(d, 0)
+
+
+@needs_grpc
 class WrongPassphraseTest(unittest.TestCase):
     def test_unauthenticated_is_explained(self):
         server, port, _ = mock_game.serve(port=0, passphrase="right")

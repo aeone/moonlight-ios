@@ -145,7 +145,7 @@ def follow(wow):
                 with LOCK:
                     STATE.clear(); PARTS.clear()
             f.seek(pos)
-            chunk = f.read(4_000_000)
+            chunk = f.read(1_000_000)
             if chunk:
                 end = chunk.rfind(b'\n')
                 if end < 0:
@@ -157,6 +157,9 @@ def follow(wow):
                 continue
         except OSError:
             f = None
+        except MemoryError:
+            # the PC is short of memory (a big game running): keep the thread alive and try again
+            time.sleep(2)
         time.sleep(0.4)
 
 def _age(t):

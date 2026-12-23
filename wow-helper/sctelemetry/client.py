@@ -237,7 +237,8 @@ def _event_name(n):
 
 
 def _backoff(attempt):
-    base = min(BACKOFF_MIN * 2 ** (attempt - 1), BACKOFF_MAX)
+    # cap the exponent: hours of retries (game closed) reach attempt 1025, and 2**1024 overflows a float
+    base = min(BACKOFF_MIN * 2 ** min(max(attempt - 1, 0), 16), BACKOFF_MAX)
     return base * (1 + JITTER * (2 * random.random() - 1))
 
 
