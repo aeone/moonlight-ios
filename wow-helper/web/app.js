@@ -88,10 +88,32 @@ async function loadPack() {
     if (r.ok) { txt = await r.text(); p = JSON.parse(txt); }
     clearTimeout(to);
   } catch (_) { p = null; }
-  if (!packOk(p)) { if (PACK) return; p = (window.WC_PACKS || {}).wow; txt = 'bundled'; }
+  if (packOk(p)) p = forRenderer(p, RENDERER);
+  if (!packOk(p)) { if (PACK) return; p = forRenderer((window.WC_PACKS || {}).wow, RENDERER); txt = 'bundled'; }
   if (!packOk(p) || txt === packText) return;
   packText = txt; applyPack(p);
 }
+// <for-renderer> (tests/test_companion_packs.py runs this block in node)
+// This page is the "web" renderer (SCHEMA.md, "For some renderers only"): a copy of the pack without the
+// pages, sections and widgets whose `only` leaves it out, nor widgets whose action is a `device` one.
+const RENDERER = 'web';
+function forRenderer(p, me) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.pages)) return p;
+  const mine = x => !(x && Array.isArray(x.only)) || x.only.includes(me);
+  const deviceOnly = w => [w.action, w.actionOn].some(a => a && a.do === 'device');
+  const widget = w => mine(w) && !deviceOnly(w);
+  const section = s => {
+    if (!mine(s)) return null;
+    const o = {...s};
+    if (Array.isArray(s.items)) o.items = s.items.filter(w => w && widget(w));
+    if (s.repeat && s.repeat.item && !widget(s.repeat.item)) delete o.repeat;
+    return o;
+  };
+  const out = {...p, pages: p.pages.filter(mine).map(g => ({...g, sections: (g.sections || []).map(section).filter(Boolean)}))};
+  if (p.status) { const st = section(p.status); if (st) out.status = st; else delete out.status; }
+  return out;
+}
+// </for-renderer>
 // (Re)build the tab strip and one <section> per page; keeps the open tab when the new pack still has it.
 function applyPack(p) {
   PACK = p; PAGES.clear(); TABS = p.pages.map(g => g.id);

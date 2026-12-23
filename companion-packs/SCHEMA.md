@@ -55,7 +55,8 @@ and sections and ignored by renderers.
 ```
 
 - `base`: where on the stream host's helper the endpoints hang off (`""` for WoW, which the helper
-  serves itself; `"xiv/"` for a game whose helper would proxy it).
+  serves itself; `"xiv/"` for FFXIV, which the helper passes on to the Anim Menu plugin: see
+  "The FFXIV pass-through" below).
 - `local`: the base URL when the game runs on the same device (Overryide with FFXIV on Thor:
   `http://127.0.0.1:18090/`), or `null` when the game is only ever streamed.
 - `endpoints`: JSON documents to poll. `mount` is the name bindings use for that document (`""`:
@@ -72,10 +73,11 @@ and sections and ignored by renderers.
 - `icon`: a Material Symbols name (`map`, `bolt`). A renderer may ignore it.
 - `overflow`: `"scroll"` (taller content scrolls) or `"page"` (must fit the grid; the validator
   counts rows). Default `"page"`.
+- `only`: for some renderers only (below).
 
 ### section
 
-Three kinds. Every kind may have `"if": <cond>` (drawn only when true).
+Three kinds. Every kind may have `"if": <cond>` (drawn only when true) and `"only"` (below).
 
 - `{"kind": "grid", "title"?, "cols"?, "rows"?, "items": [<widget>…], "repeat"?: <repeat>}`:
   widgets in cells, left to right, top to bottom; `cols` defaults to the pack grid's.
@@ -91,7 +93,7 @@ Three kinds. Every kind may have `"if": <cond>` (drawn only when true).
 
 ### widget
 
-All widgets may have `"if": <cond>` and `"span": [cols, rows]`.
+All widgets may have `"if": <cond>`, `"span": [cols, rows]` and `"only"` (below).
 
 | `w` | fields | draws |
 |---|---|---|
@@ -131,10 +133,47 @@ some pages have. A view reads UI values through its `params` (WoW's bags view: `
 | `bridge` | `tap` {`t`, …} | hand a message to the host app's bridge (WoW: `castCell`, which the app turns into the gamepad chord for that action-bar cell) |
 | `page` | `page` | open another page of this pack |
 | `ui` | `set` {key: value} | set UI values |
+| `device` | `op`, `args`? {…} | something the device itself does, not the game (below) |
+
+A `helper` action's `path` is relative to where the pack's state comes from: `state.local` when the
+game runs on this device, otherwise the stream host's helper plus `state.base`. So XIV's
+`{"do": "helper", "path": "do"}` is `POST http://127.0.0.1:18090/do` on the Thor with FFXIV there,
+and `POST http://<freyia>:8744/xiv/do` when FFXIV is streamed from Freyia. Each target wants its
+own headers: Anim Menu wants `X-Panel: 1`; the helper wants `X-Sys: 1` and, when it has a key,
+`X-Helper-Key` (it adds `X-Panel` itself on the way through).
 
 The validator checks that `page` actions name a page that exists, that `keys` is a chord it
-understands, that templates have balanced braces and known formats, and that a `segmented` `ui`
-key is not used by two switches.
+understands, that templates have balanced braces and known formats, that a `segmented` `ui`
+key is not used by two switches, and the `only` rules below.
+
+### For some renderers only: `only` and `do: device`
+
+`"only": [<renderer>, …]` on a page, a section (of any kind, also `status`) or a widget means only
+those renderers draw it; every other renderer skips it and everything inside it, as if it were not
+in the pack. Without `only`, every renderer draws it. The renderers:
+
+| renderer | what |
+|---|---|
+| `web` | RGC2's companion page, `wow-helper/web/app.js` (in the Moonlight fork on the Thor and the iPhone, and any browser) |
+| `overryide` | Overryide's native panel (PanelService) on the Thor |
+
+`only` names renderers, not devices: the web page runs on the Thor too. A new renderer gets a name
+here and in `schema.json` (`$defs.renderer`), so a typo in `only` is caught.
+
+`{"do": "device", "op": "fastCore"}` is an action for the device the renderer runs on, not the game
+(XIV: `fastCore`, Overryide's core placement for the game, Thor.placer; `copyLogs`, Dalamud's logs
+to Download, Thor.copyDalamudLogs). `op` is a key the renderer knows; `args` is free data for it.
+A device button's on/off look and its sub may come from the renderer's own settings (Fast core's
+is Overryide's), not the game state. A renderer hides a widget whose `action` or `actionOn` is a
+device action it does not handle, so a device button never shows as a dead tile.
+
+The validator also checks:
+
+- a `device` action sits inside something marked `only` (on the widget, its section or its page);
+- an `only` list names no renderer twice, and an `only` inside another leaves at least one renderer
+  (`["web"]` inside `["overryide"]` is drawn by no one);
+- a `page` action goes to a page every renderer that draws the button also draws (a button for
+  everyone that opens an Overryide-only page is an error: mark the button `only` too).
 
 ## Views
 
@@ -169,4 +208,24 @@ These are each renderer's own code and stay out of the format on purpose:
 - gestures: long press, swipe between pages.
 
 A view is the escape hatch, not the norm: when a view's content is a plain list of tiles, prefer a
-`grid` with `repeat` (the XIV draft's Outfits page is one).
+`grid` with `repeat` (XIV's Outfits page is one).
+
+## The FFXIV pass-through
+
+The Anim Menu plugin listens only on its own PC's 127.0.0.1:18090. When FFXIV is streamed from
+Freyia, the helper there (port 8744) passes `/xiv/...` on to it, so a renderer on another device
+reaches the plugin with `state.base: "xiv/"`. Only the plugin's own routes go through:
+
+| helper | plugin | auth |
+|---|---|---|
+| `GET /xiv/state` | `GET /state` | none (reads are open, like every helper page) |
+| `GET /xiv/hotbars` | `GET /hotbars` | none |
+| `GET /xiv/tree?path=&page=&size=` | `GET /tree` (only those three query keys go on) | none |
+| `POST /xiv/do` (the command as the raw body, at most 1024 bytes) | `POST /do` with `X-Panel: 1` | `X-Sys: 1` and `X-Helper-Key` when the helper has a key, as for its other actions |
+
+The plugin's answer comes back as it is (status, type, body: `/do` answers `ok` or why not, as
+text). Any other `/xiv/` path is a 404 JSON naming the routes. A plugin that is not running or
+answers too slowly (3 s) gives `503 {"ok": false, "xiv": "down", "error": "…"}`; a body over the
+cap is a 413 and never reaches the plugin. `health.features` has `xiv` when the pass-through is on
+(the default; `wow_helper.py --xiv off` turns it off, `--xiv 127.0.0.1:PORT` points it elsewhere on
+the same PC).

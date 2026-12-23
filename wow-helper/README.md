@@ -15,6 +15,7 @@ for Instruments mode in the iOS fork — and for any browser. Writes nothing to 
 | `/icon/<fileDataID>.jpg` | spell/item icon (404 if unknown); the page falls back to a letter tile |
 | `/packs/` | JSON list of the companion packs the helper has: `{"packs": [{id, title, game, version, draft, path}]}` |
 | `/packs/<id>.json` | one companion pack as on disk (404 for an unknown id); `health.features` has `packs` when this works |
+| `/xiv/state`, `/xiv/hotbars`, `/xiv/tree`, `POST /xiv/do` | FFXIV: passed on to the Anim Menu plugin on this PC's 127.0.0.1:18090 (only those routes; `/do` needs `X-Sys` + the helper key, the helper adds `X-Panel`; 503 JSON when the plugin is not running). `--xiv off` turns it off; `health.features` has `xiv` when on. Details: `companion-packs/SCHEMA.md`, "The FFXIV pass-through" |
 
 The page's tabs, their order and labels, the fixed switches, texts and the action-bar tap come from
 the WoW companion pack (`companion-packs/packs/wow.json`, format in `companion-packs/SCHEMA.md`). The

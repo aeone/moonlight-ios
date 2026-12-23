@@ -25,6 +25,10 @@
     "key": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$"},
     "path": {"type": "string", "pattern": "^(\\.|\\.?[A-Za-z0-9_$]+(\\.[A-Za-z0-9_$]+)*)$"},
     "template": {"type": "string"},
+    "renderer": {"enum": ["overryide", "web"],
+                 "description": "A renderer: web = RGC2's companion page (wow-helper/web/app.js: the Moonlight fork on the Thor and iPhone, any browser); overryide = Overryide's native panel on the Thor."},
+    "only": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/renderer"},
+             "description": "Drawn only by these renderers; the others skip it (and everything inside it)."},
     "view": {"type": "string", "pattern": "^[a-z0-9]+\\.[a-z0-9-]+$"},
     "grid": {
       "type": "object", "additionalProperties": false,
@@ -66,6 +70,7 @@
         "icon": {"type": "string", "pattern": "^[a-z0-9_]+$"},
         "grid": {"$ref": "#/$defs/grid"},
         "overflow": {"enum": ["page", "scroll"]},
+        "only": {"$ref": "#/$defs/only"},
         "sections": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/section"}}
       }
     },
@@ -73,16 +78,16 @@
       "oneOf": [
         {"type": "object", "required": ["kind", "items"], "additionalProperties": false,
          "properties": {"kind": {"const": "grid"}, "$comment": {"type": "string"}, "title": {"type": "string"},
-                        "if": {"$ref": "#/$defs/cond"}, "cols": {"type": "integer", "minimum": 1, "maximum": 12},
+                        "if": {"$ref": "#/$defs/cond"}, "only": {"$ref": "#/$defs/only"}, "cols": {"type": "integer", "minimum": 1, "maximum": 12},
                         "rows": {"type": "integer", "minimum": 1, "maximum": 12},
                         "items": {"type": "array", "items": {"$ref": "#/$defs/widget"}},
                         "repeat": {"$ref": "#/$defs/repeat"}}},
         {"type": "object", "required": ["kind", "items"], "additionalProperties": false,
-         "properties": {"kind": {"const": "row"}, "$comment": {"type": "string"}, "if": {"$ref": "#/$defs/cond"},
+         "properties": {"kind": {"const": "row"}, "$comment": {"type": "string"}, "if": {"$ref": "#/$defs/cond"}, "only": {"$ref": "#/$defs/only"},
                         "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/widget"}}}},
         {"type": "object", "required": ["kind", "view"], "additionalProperties": false,
          "properties": {"kind": {"const": "view"}, "$comment": {"type": "string"}, "view": {"$ref": "#/$defs/view"},
-                        "if": {"$ref": "#/$defs/cond"}, "rows": {"type": "integer", "minimum": 1, "maximum": 12},
+                        "if": {"$ref": "#/$defs/cond"}, "only": {"$ref": "#/$defs/only"}, "rows": {"type": "integer", "minimum": 1, "maximum": 12},
                         "params": {"type": "object"},
                         "controls": {"type": "array", "items": {"$ref": "#/$defs/key"}}}}
       ]
@@ -101,19 +106,19 @@
                         "icon": {"type": "string", "pattern": "^[a-z0-9_]+$"}, "tone": {"$ref": "#/$defs/tone"},
                         "on": {"$ref": "#/$defs/cond"}, "if": {"$ref": "#/$defs/cond"}, "enabled": {"$ref": "#/$defs/cond"},
                         "action": {"$ref": "#/$defs/action"}, "actionOn": {"$ref": "#/$defs/action"},
-                        "span": {"$ref": "#/$defs/span"}}},
+                        "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}},
         {"type": "object", "required": ["w"], "additionalProperties": false,
          "properties": {"w": {"const": "readout"}, "label": {"$ref": "#/$defs/template"}, "bind": {"$ref": "#/$defs/path"},
                         "text": {"$ref": "#/$defs/template"}, "format": {"$ref": "#/$defs/format"},
-                        "tone": {"$ref": "#/$defs/tone"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+                        "tone": {"$ref": "#/$defs/tone"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}},
         {"type": "object", "required": ["w", "value", "max"], "additionalProperties": false,
          "properties": {"w": {"const": "bar"}, "label": {"$ref": "#/$defs/template"}, "value": {"$ref": "#/$defs/path"},
                         "max": {"$ref": "#/$defs/path"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
-                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}},
         {"type": "object", "required": ["w", "text"], "additionalProperties": false,
          "properties": {"w": {"const": "text"}, "text": {"$ref": "#/$defs/template"},
                         "style": {"enum": ["plain", "title", "note", "empty", "hint"]},
-                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}},
         {"type": "object", "required": ["w", "ui", "options"], "additionalProperties": false,
          "properties": {"w": {"const": "segmented"}, "ui": {"$ref": "#/$defs/key"},
                         "options": {"type": "array", "minItems": 2, "items": {
@@ -121,11 +126,11 @@
                           "properties": {"v": {"type": "string"}, "label": {"type": "string", "minLength": 1}}}},
                         "default": {"type": "string"}, "persist": {"type": "string"},
                         "style": {"enum": ["seg", "subs"]}, "resetScroll": {"type": "boolean"},
-                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}},
+                        "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}},
         {"type": "object", "required": ["w", "label", "bind", "action"], "additionalProperties": false,
          "properties": {"w": {"const": "stepper"}, "label": {"$ref": "#/$defs/template"}, "bind": {"$ref": "#/$defs/path"},
                         "min": {"type": ["number", "string"]}, "max": {"type": ["number", "string"]},
-                        "action": {"$ref": "#/$defs/action"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}}}
+                        "action": {"$ref": "#/$defs/action"}, "if": {"$ref": "#/$defs/cond"}, "span": {"$ref": "#/$defs/span"}, "only": {"$ref": "#/$defs/only"}}}
       ]
     },
     "format": {"enum": ["text", "int", "fixed1", "pct", "coords", "money", "duration"]},
@@ -143,7 +148,10 @@
         {"type": "object", "required": ["do", "page"], "additionalProperties": false,
          "properties": {"do": {"const": "page"}, "page": {"$ref": "#/$defs/name"}}},
         {"type": "object", "required": ["do", "set"], "additionalProperties": false,
-         "properties": {"do": {"const": "ui"}, "set": {"type": "object"}}}
+         "properties": {"do": {"const": "ui"}, "set": {"type": "object"}}},
+        {"type": "object", "required": ["do", "op"], "additionalProperties": false,
+         "description": "Something the device itself does, not the game (Overryide: fastCore, copyLogs). Only inside something marked only; a renderer that does not know op hides the widget.",
+         "properties": {"do": {"const": "device"}, "op": {"$ref": "#/$defs/key"}, "args": {"type": "object"}}}
       ]
     }
   }

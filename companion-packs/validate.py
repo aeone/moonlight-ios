@@ -146,6 +146,58 @@ _PLACE = re.compile(r"^\s*(\.|\.?[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)*)\s*(\|[a-z0-9
 FORMATS = {"text", "int", "fixed1", "pct", "coords", "money", "duration"}
 
 
+def _narrow(scope, node):
+    """The renderers that draw `node` inside `scope` (None: every renderer)."""
+    only = node.get("only") if isinstance(node, dict) else None
+    if not isinstance(only, list):
+        return scope
+    return set(only) if scope is None else scope & set(only)
+
+
+def _scoped(pack):
+    """(where, node, renderers) for every page, section and widget; renderers as in _narrow."""
+    if isinstance(pack.get("status"), dict):
+        yield from _scoped_section("status", pack["status"], None)
+    for pi, page in enumerate(pack.get("pages", [])):
+        where, scope = f"pages[{pi}]({page.get('id')})", _narrow(None, page)
+        yield where, page, scope
+        for si, sec in enumerate(page.get("sections", [])):
+            yield from _scoped_section(f"{where}.sections[{si}]", sec, scope)
+
+
+def _scoped_section(where, sec, scope):
+    scope = _narrow(scope, sec)
+    yield where, sec, scope
+    for wi, w in enumerate(sec.get("items", []) or []):
+        yield f"{where}.items[{wi}]", w, _narrow(scope, w)
+    if isinstance(sec.get("repeat"), dict) and isinstance(sec["repeat"].get("item"), dict):
+        yield f"{where}.repeat.item", sec["repeat"]["item"], _narrow(scope, sec["repeat"]["item"])
+
+
+def _only_errors(pack):
+    """`only` and `do: device` (SCHEMA.md, "For some renderers only")."""
+    errs = []
+    page_only = {p.get("id"): _narrow(None, p) for p in pack.get("pages", [])}
+    for where, node, scope in _scoped(pack):
+        only = node.get("only")
+        if isinstance(only, list) and len(set(only)) != len(only):
+            errs.append(f"{where}: only names a renderer twice")
+        if scope is not None and not scope:
+            errs.append(f"{where}: no renderer draws it (its only shares none with an enclosing only)")
+            continue
+        # a widget's own actions, or a view's params; a section's widgets come as their own nodes
+        own = {k: node[k] for k in ("action", "actionOn", "params") if k in node}
+        for aw, a in _actions(own, where):
+            if a.get("do") == "device" and scope is None:
+                errs.append(f"{aw}: a device action must be inside something marked only (other renderers hide it)")
+            if a.get("do") == "page" and a.get("page") in page_only:
+                target = page_only[a.get("page")]
+                if target is not None and (scope is None or not scope <= target):
+                    errs.append(f"{aw}: goes to page {a.get('page')!r}, which only {sorted(target)} draw;"
+                                " mark this widget only for those too")
+    return errs
+
+
 def semantic_errors(pack):
     """The rules SCHEMA.md states that the schema cannot."""
     errs = []
@@ -178,6 +230,7 @@ def semantic_errors(pack):
                 errs.append(f"{where}: {{{m.group(1)}}} is not a binding path")
             elif mm.group(3) and mm.group(3)[1:] not in FORMATS:
                 errs.append(f"{where}: unknown format {mm.group(3)[1:]!r}")
+    errs += _only_errors(pack)
     grid = pack.get("grid") or {}
     for pi, page in enumerate(pages):
         rows = (page.get("grid") or grid).get("rows")

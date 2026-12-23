@@ -11,6 +11,7 @@ part, `full.actionbar` per hud/hudS), and serves:
   /health          JSON: log path, per-document age, game live / logged out
   /raw/<type>.json last raw document of a type (social: {parts:{me,group,friends,guild,...}})
   /icon/<id>.jpg   36px spell/item icon by fileDataID (404 when unknown)
+  /xiv/...         FFXIV: passed on to the Anim Menu plugin on 127.0.0.1:18090 (state, hotbars, tree; POST do)
 
 Writes nothing to the game folder. Needs only Python 3.8+.
 
@@ -304,7 +305,7 @@ def health():
                "gameLive": bool(live) and not logged_out,
                "features": [f for f, on in (("steam", steam), ("sys", sysctl), ("sc", scactions), ("sct", sct),
                                                      ("input", sysinput if sysinput is not None and sysinput.INPUT.available() else None),
-                                                     ("packs", packs_dir())) if on is not None],
+                                                     ("packs", packs_dir()), ("xiv", XIV)) if on is not None],
                "needsKey": helper_key() is not None}
         return out
 
@@ -373,6 +374,60 @@ def packs_list():
                         "draft": bool(p.get("draft")), "path": "packs/%s.json" % stem})
     return {"packs": out}
 
+# ---- FFXIV pass-through (companion-packs/packs/xiv.json has state.base "xiv/"): /xiv/<route> goes to
+# the Anim Menu Dalamud plugin's control server, which listens only on this PC's 127.0.0.1:18090, so a
+# pack renderer on another device can drive FFXIV streamed from here. Only the plugin's own routes go
+# through: reads like every other helper page, /xiv/do (a command) with the helper's action auth (the
+# helper adds the plugin's X-Panel header itself). --xiv off turns it off.
+XIV = ("127.0.0.1", 18090)
+XIV_GET = {"/xiv/state": "/state", "/xiv/hotbars": "/hotbars", "/xiv/tree": "/tree"}
+XIV_POST = {"/xiv/do": "/do"}
+XIV_BODY_MAX = 1024          # the plugin refuses a command over 300 characters anyway
+XIV_REPLY_MAX = 4_000_000
+XIV_TIMEOUT = 3.0            # seconds, to connect and for the answer (the plugin answers on the game's next frame)
+
+def xiv_target(spec):
+    """'off' -> None; 'PORT', 'HOST:PORT' or 'http://HOST:PORT/' -> (host, port). Loopback only: the
+    plugin listens on 127.0.0.1, and the helper must not become a relay to anywhere else."""
+    if spec is None or spec.strip().lower() in ("", "off", "none", "no"):
+        return None
+    m = re.fullmatch(r'(?:http://)?(?:(127\.0\.0\.1|localhost):)?(\d{1,5})/?', spec.strip())
+    if not m or not 0 < int(m[2]) < 65536:
+        raise ValueError("--xiv wants off, PORT or 127.0.0.1:PORT, not %r" % spec)
+    return "127.0.0.1", int(m[2])
+
+def xiv_query(qs):
+    """The query /tree understands, rebuilt from its known keys only: path (child indexes '0/3'), page, size."""
+    from urllib.parse import parse_qs, urlencode
+    q = parse_qs(qs or "", keep_blank_values=True)
+    out = []
+    for k, pat in (("path", r'[0-9/]{0,64}'), ("page", r'\d{1,4}'), ("size", r'\d{1,3}')):
+        v = (q.get(k) or [None])[0]
+        if v is not None and re.fullmatch(pat, v):
+            out.append((k, v))
+    return ("?" + urlencode(out, safe="/")) if out else ""
+
+def xiv_down(why):
+    return 503, "application/json", json.dumps({"ok": False, "xiv": "down", "error":
+        "the Anim Menu plugin is not answering on %s:%d (%s): is FFXIV running with /anim panel on?" % (XIV[0], XIV[1], why)}).encode()
+
+def xiv_call(method, path, body=None):
+    """One request to the plugin -> (status, content type, body). Never raises."""
+    import http.client
+    conn = http.client.HTTPConnection(XIV[0], XIV[1], timeout=XIV_TIMEOUT)
+    try:
+        hdr = {"X-Panel": "1", "Content-Type": "text/plain; charset=utf-8"} if method == "POST" else {}
+        conn.request(method, path, body=body, headers=hdr)
+        r = conn.getresponse()
+        data = r.read(XIV_REPLY_MAX + 1)
+        if len(data) > XIV_REPLY_MAX:
+            return 502, "application/json", json.dumps({"ok": False, "error": "the plugin's answer is too big"}).encode()
+        return r.status, r.getheader("Content-Type") or "application/octet-stream", data
+    except (OSError, http.client.HTTPException) as ex:
+        return xiv_down(type(ex).__name__ if not str(ex) else str(ex))
+    finally:
+        conn.close()
+
 # Fallback page (used when web/ was not deployed next to the script, e.g. a one-file install on
 # Freyia). The real companion lives in web/ — see the README; deploy the whole wow-helper folder.
 FALLBACK_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -405,8 +460,20 @@ def icon_bytes(fid):
         return None
 
 class H(BaseHTTPRequestHandler):
+    def send_body(self, status, ct, body):
+        self.send_response(status); self.send_header('Content-Type', ct); self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def xiv_unknown(self):
+        self.send_body(404, 'application/json', json.dumps({"ok": False, "error": "not an Anim Menu route the helper passes on",
+                                                            "get": sorted(XIV_GET), "post": sorted(XIV_POST)}).encode())
+
     def do_GET(self):
         p = self.path.split('?')[0]
+        if p.startswith('/xiv/') and XIV is not None:
+            if p not in XIV_GET: self.xiv_unknown(); return
+            q = self.path.partition('?')[2]
+            self.send_body(*xiv_call('GET', XIV_GET[p] + (xiv_query(q) if p == '/xiv/tree' else ''))); return
         m = re.fullmatch(r'/icon/(\d+)\.jpg', p)
         if m:
             data = icon_bytes(m.group(1))
@@ -484,6 +551,16 @@ class H(BaseHTTPRequestHandler):
         key = helper_key()
         if key and not hmac.compare_digest(self.headers.get('X-Helper-Key', '').encode(), key.encode()):
             self.send_error(401, 'Needs the helper key'); return
+        if p.startswith('/xiv/') and XIV is not None:
+            if p not in XIV_POST: self.xiv_unknown(); return
+            try: n = int(self.headers.get('Content-Length') or 0)
+            except ValueError: n = -1
+            if n < 0 or n > XIV_BODY_MAX:
+                self.close_connection = True      # the body is not read
+                self.send_body(413 if n > 0 else 400, 'application/json', json.dumps(
+                    {"ok": False, "error": "a command body is at most %d bytes" % XIV_BODY_MAX if n > 0 else "bad Content-Length"}).encode())
+                return
+            self.send_body(*xiv_call('POST', XIV_POST[p], self.rfile.read(n))); return
         if p == '/sys/input':
             if sysinput is None or not sysinput.INPUT.available():
                 self.send_error(404); return
@@ -532,8 +609,11 @@ if __name__ == '__main__':
     ap.add_argument('--port', type=int, default=8744)
     ap.add_argument('--bind', default='0.0.0.0')
     ap.add_argument('--log', default=None, help='append log here (default: wow_helper.log next to the script)')
+    ap.add_argument('--xiv', default='127.0.0.1:18090', help='pass /xiv/... on to the Anim Menu plugin on this port (default 127.0.0.1:18090), or off')
     ap.add_argument('--packs', default=None, help='companion packs folder (default: companion-packs/packs next to the script, or in the repo)')
     a = ap.parse_args()
+    try: XIV = xiv_target(a.xiv)
+    except ValueError as ex: ap.error(str(ex))
     if a.packs:
         PACKS_DIRS.insert(0, os.path.abspath(a.packs))
     if a.log is None:
@@ -545,5 +625,6 @@ if __name__ == '__main__':
     threading.Thread(target=follow, args=(a.wow,), daemon=True).start()
     print(HELPERV, 'serving on', a.bind, a.port, 'log in', a.wow,
           'web dir', WEB if os.path.isdir(WEB) else '(none — fallback page)',
-          'packs', packs_dir() or '(none — the page uses its bundled copy)', flush=True)
+          'packs', packs_dir() or '(none — the page uses its bundled copy)',
+          'xiv', ('%s:%d' % XIV) if XIV else 'off', flush=True)
     ThreadingHTTPServer((a.bind, a.port), H).serve_forever()

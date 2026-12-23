@@ -1,11 +1,10 @@
 {
-  "$comment": "DRAFT for RGC9 (Overryide): the Game tab of PanelService.java as a pack, for its agent to check and adopt. Bindings are the Anim Menu plugin's GET /state fields; helper actions are POST /do with the body as raw text (Overryide adds X-Panel: 1). Not used by any renderer yet. See OVERRYIDE.md.",
+  "$comment": "For RGC9 (Overryide): the Game tab of PanelService.java as a pack (every sub-tab but the game picker, which is the list of packs), checked against Anim Menu's Panel.cs. Bindings are the plugin's GET /state fields; helper actions are POST <base>do with the command as the raw body: on the Thor with FFXIV there, 127.0.0.1:18090/do with X-Panel: 1; streamed from Freyia, the helper's /xiv/do with X-Sys and the helper key. Fast core and Copy logs are Overryide's own (only, do: device). See OVERRYIDE.md.",
   "schema": 1,
   "id": "xiv",
   "title": "FFXIV companion",
   "game": "xiv",
-  "version": "2026-12-23.1",
-  "draft": true,
+  "version": "2026-12-23.2",
   "state": {
     "base": "xiv/",
     "local": "http://127.0.0.1:18090/",
@@ -59,7 +58,9 @@
 
     {"id": "perf", "label": "Performance", "icon": "speed",
      "sections": [
-       {"kind": "grid", "title": "Presets", "rows": 1, "items": [
+       {"kind": "grid", "title": "Presets", "rows": 1,
+        "$comment": "Fast core is the Thor's core placement for the game (Thor.placer): Overryide lights it and words its sub from its own setting",
+        "items": [
          {"w": "button", "label": "City", "sub": "crowds lighter", "action": {"do": "helper", "path": "do", "body": "preset City"}},
          {"w": "button", "label": "Raid", "sub": "party lighter", "action": {"do": "helper", "path": "do", "body": "preset Raid"}},
          {"w": "button", "label": "Chill", "sub": "your settings", "action": {"do": "helper", "path": "do", "body": "preset Chill"}},
@@ -67,8 +68,10 @@
           "actionOn": {"do": "helper", "path": "do", "body": "/anim city off"}},
          {"w": "button", "label": "Restore mine", "sub": "{saved} changed", "action": {"do": "helper", "path": "do", "body": "/anim cfg restore"}},
          {"w": "button", "label": "List", "sub": "in chat", "action": {"do": "helper", "path": "do", "body": "/anim cfg list"}},
-         {"w": "readout", "label": "Game fps", "bind": "fps", "format": "int"}
+         {"w": "button", "label": "Fast core", "sub": "GameNative", "only": ["overryide"],
+          "action": {"do": "device", "op": "fastCore"}}
        ]},
+       {"kind": "row", "items": [{"w": "readout", "label": "Game fps", "bind": "fps", "format": "int"}]},
        {"kind": "grid", "cols": 3, "rows": 4, "items": [],
         "repeat": {"each": "settings", "max": 12,
                    "item": {"w": "stepper", "label": "{.l}", "bind": ".v", "min": "{.min}", "max": "{.max}",
@@ -90,7 +93,9 @@
          {"w": "button", "label": "Plugins", "sub": "Dalamud installer", "action": {"do": "helper", "path": "do", "body": "/xlplugins"}},
          {"w": "button", "label": "Dalamud settings", "action": {"do": "helper", "path": "do", "body": "/xlsettings"}},
          {"w": "button", "label": "Dalamud log", "action": {"do": "helper", "path": "do", "body": "/xllog"}},
-         {"w": "button", "label": "Dev menu", "sub": "/xldev", "action": {"do": "helper", "path": "do", "body": "/xldev"}}
+         {"w": "button", "label": "Dev menu", "sub": "/xldev", "action": {"do": "helper", "path": "do", "body": "/xldev"}},
+         {"w": "button", "label": "Copy logs", "sub": "to Download", "only": ["overryide"],
+          "action": {"do": "device", "op": "copyLogs"}}
        ]},
        {"kind": "grid", "rows": 4, "items": [],
         "repeat": {"each": "plugins", "max": 28, "item": {"w": "readout", "label": "{.n}", "text": "{.on}", "tone": "dim"}}}

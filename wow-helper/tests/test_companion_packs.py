@@ -4,7 +4,7 @@ helper serves /packs/ and /packs/<id>.json.
 
   python -m unittest discover -s wow-helper/tests -p 'test_*.py'
 """
-import copy, importlib.util, json, os, re, sys, threading, types, unittest, urllib.error, urllib.request
+import copy, importlib.util, json, os, re, shutil, subprocess, sys, threading, types, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +69,84 @@ class EveryPackValidates(unittest.TestCase):
         self.assertTrue(errs(too_tall))                                                             # 7 rows > 6
         self.assertEqual(errs(lambda p: p['pages'][0]['sections'].append(
             {'kind': 'row', 'items': [{'w': 'button', 'label': 'Map', 'action': {'do': 'key', 'keys': 'ctrl+shift+M'}}]})), [])
+
+
+class OnlyAndDevice(unittest.TestCase):
+    """`only` (pages, sections, widgets for some renderers) and `do: device` (SCHEMA.md)."""
+    BTN = {'w': 'button', 'label': 'Fast core', 'only': ['overryide'], 'action': {'do': 'device', 'op': 'fastCore'}}
+
+    def errs(self, mutate, base='xiv'):
+        p = copy.deepcopy(load(base)); mutate(p); return validate.check_pack(p)
+
+    def add(self, *items, page=0, **sec):
+        def m(p):
+            p['pages'][page]['overflow'] = 'scroll'
+            p['pages'][page]['sections'].append({'kind': 'row', 'items': list(items), **sec})
+        return m
+
+    def test_xiv_has_the_device_buttons_marked(self):
+        pack = load('xiv')
+        self.assertNotIn('draft', pack)
+        dev = {w['label']: w for p in pack['pages'] for w in widgets(p) if w.get('action', {}).get('do') == 'device'}
+        self.assertEqual(sorted(dev), ['Copy logs', 'Fast core'])
+        for w in dev.values():
+            self.assertEqual(w['only'], ['overryide'])
+        self.assertEqual(pack['state']['base'], 'xiv/')
+
+    def test_good_forms(self):
+        self.assertEqual(self.errs(self.add(self.BTN)), [])
+        self.assertEqual(self.errs(self.add({'w': 'text', 'text': 'Thor only'}, only=['overryide'])), [])
+        self.assertEqual(self.errs(self.add({'w': 'button', 'label': 'x', 'action': {'do': 'device', 'op': 'copyLogs'}},
+                                            only=['overryide'])), [])     # only on the section covers it
+        self.assertEqual(self.errs(lambda p: p['pages'][1].update(only=['web', 'overryide'])), [])
+
+    def test_mistakes(self):
+        dev = {'w': 'button', 'label': 'x', 'action': {'do': 'device', 'op': 'fastCore'}}
+        self.assertTrue(self.errs(self.add(dev)))                                                   # device, not marked
+        self.assertTrue(self.errs(self.add({**dev, 'only': ['thor']})))                             # unknown renderer
+        self.assertTrue(self.errs(self.add({**dev, 'only': []})))                                   # empty
+        self.assertTrue(self.errs(self.add({**dev, 'only': ['overryide', 'overryide']})))          # twice
+        self.assertTrue(self.errs(self.add({**self.BTN, 'only': ['web']}, only=['overryide'])))     # nobody draws it
+        self.assertTrue(self.errs(self.add({'w': 'button', 'label': 'x', 'action': {'do': 'device'}}, only=['overryide'])))
+        def page_for_overryide(p):     # the Dashboard's Outfits button would lead nowhere on the web page
+            next(g for g in p['pages'] if g['id'] == 'outfits')['only'] = ['overryide']
+        self.assertTrue(self.errs(page_for_overryide))
+        def both_marked(p):
+            page_for_overryide(p)
+            for w in widgets(p['pages'][0]):
+                if w.get('action', {}).get('do') == 'page': w['only'] = ['overryide']
+        self.assertEqual(self.errs(both_marked), [])
+
+    def test_web_page_skips_what_is_not_for_it(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node not installed')
+        with open(os.path.join(HELPER_DIR, 'web', 'app.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        block = js[js.index('// <for-renderer>'):js.index('// </for-renderer>')]
+        pack = {'schema': 1, 'pages': [
+            {'id': 'a', 'sections': [
+                {'kind': 'row', 'items': [{'w': 'text', 'text': 'all'}, {'w': 'text', 'text': 'thor', 'only': ['overryide']},
+                                          {'w': 'button', 'label': 'dev', 'action': {'do': 'device', 'op': 'x'}},
+                                          {'w': 'button', 'label': 'on', 'action': {'do': 'page', 'page': 'a'},
+                                           'actionOn': {'do': 'device', 'op': 'x'}},
+                                          {'w': 'text', 'text': 'web', 'only': ['web']}]},
+                {'kind': 'view', 'view': 'xiv.x', 'only': ['overryide']},
+                {'kind': 'grid', 'items': [], 'repeat': {'each': 'gear', 'item': {'w': 'text', 'text': 'r', 'only': ['overryide']}}}]},
+            {'id': 'b', 'only': ['overryide'], 'sections': []}],
+            'status': {'kind': 'row', 'only': ['overryide'], 'items': [{'w': 'text', 'text': 's'}]}}
+        script = block + '\nconst p = %s;\nconst o = forRenderer(p, RENDERER);\nprocess.stdout.write(JSON.stringify({o, p}));' % json.dumps(pack)
+        r = subprocess.run([node, '-e', script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        res = json.loads(r.stdout)
+        o = res['o']
+        self.assertEqual(res['p'], pack)                                   # the pack itself is left alone
+        self.assertEqual([g['id'] for g in o['pages']], ['a'])
+        secs = o['pages'][0]['sections']
+        self.assertEqual(len(secs), 2)
+        self.assertEqual([w.get('text') for w in secs[0]['items']], ['all', 'web'])
+        self.assertNotIn('repeat', secs[1])
+        self.assertNotIn('status', o)
 
 
 class WowPackHasTheOldButtons(unittest.TestCase):

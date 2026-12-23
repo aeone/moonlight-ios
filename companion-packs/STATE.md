@@ -39,17 +39,19 @@ installed), as is `bags.used`.
 | `chat` [line], `chatCan.guild`, `.party`, `.raid`, `.chans` | chat and where you can talk | chat |
 | `social.friends`, `.guild`, `.group`, `socialAges` | friends and guild lists | social |
 
-`GET /health` (mount `health`): `{"ok", "helper", "features": ["steam", "sc", "packs", …]}`.
-`packs` in `features` means the helper serves `/packs/`.
+`GET /health` (mount `health`): `{"ok", "helper", "features": ["steam", "sc", "packs", "xiv", …]}`.
+`packs` in `features` means the helper serves `/packs/`; `xiv`, that it passes `/xiv/...` on to Anim Menu.
 
 The action-bar tap the WoW pack sends through the bridge is
 `{"t": "castCell", "row", "p", "cell", "id", "k"}`, built from the tapped cell: `row` is the layer
 key (`data.layers[].k`: `n`, `lt`, `rt`, `lr`, `fr`, `ho`, `sc`), `p` the bar page, `cell` the
 position, `id` and `k` what is in it (`spell`, `item`, `macro`).
 
-## FFXIV (draft): Anim Menu plugin, `GET /state` on 127.0.0.1:18090
+## FFXIV: Anim Menu plugin, `GET /state` on 127.0.0.1:18090
 
-From Overryide's PanelService.java; the plugin's own names. Proposed for `xiv.json` (draft).
+The plugin's own names (Panel.cs `State()`), as `xiv.json` binds them. When FFXIV is streamed from
+Freyia the same documents come through the helper: `GET /xiv/state`, `/xiv/hotbars`, `/xiv/tree`
+(SCHEMA.md, "The FFXIV pass-through"). `presets` (the preset names) is sent too.
 
 | path | meaning |
 |---|---|
