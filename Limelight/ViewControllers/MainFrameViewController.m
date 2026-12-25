@@ -1244,10 +1244,18 @@ static NSMutableSet* hostList;
 }
 
 // Below the bar: the whole height on iOS (a grid that scrolls down), the top half on tvOS (one row).
-// With a host chosen, a column at the left or a row along the top, held still while the apps scroll
-// (the list is a subview of the apps' collection view, so it moves with the scroll position).
+// With a host chosen, a column at the left or a row along the top, held still while the apps scroll:
+// the room the apps leave it (the part of their inset that is _listInset), worked out where the
+// collection view's visible part is now and then put in our view's terms. Our view isn't always the
+// collection view, and needn't start at the top of the screen: taking the bar's bottom and the room
+// as they are in our view is what keeps the list just below the bar and on the screen (before, the
+// column of hosts beside a host's apps in landscape sat off the left edge, and the host grid started
+// a bar's height too low).
 - (CGRect)hostListFrame {
-    CGFloat top = self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height;
+    UINavigationBar* bar = self.navigationController.navigationBar;
+    CGFloat top = bar != nil && bar.window != nil
+        ? MAX(0, CGRectGetMaxY([bar convertRect:bar.bounds toView:self.view]))
+        : bar.frame.origin.y + bar.frame.size.height;
 #if TARGET_OS_TV
     return CGRectMake(0, top, self.view.frame.size.width, self.view.frame.size.height / 2);
 #else
@@ -1255,14 +1263,17 @@ static NSMutableSet* hostList;
         return CGRectMake(0, top, self.view.frame.size.width, MAX(0, self.view.frame.size.height - top));
     }
     UICollectionView* cv = self.collectionView;
-    CGFloat x = cv.contentOffset.x + cv.adjustedContentInset.left - _listInset.left;
-    CGFloat y = top + cv.contentOffset.y + cv.adjustedContentInset.top - _listInset.top;
-    CGFloat screenY = top + cv.adjustedContentInset.top - _listInset.top;
+    UIEdgeInsets adj = cv.adjustedContentInset;
+    CGFloat roomX = adj.left - _listInset.left, roomY = adj.top - _listInset.top;
+    CGRect r;
     if (_hostStrip) {
-        CGFloat sides = cv.adjustedContentInset.left + cv.adjustedContentInset.right - _listInset.left;
-        return CGRectMake(x, y, MAX(0, cv.bounds.size.width - sides), _listInset.top);
+        r = CGRectMake(cv.contentOffset.x + roomX, cv.contentOffset.y + roomY,
+                       MAX(0, cv.bounds.size.width - roomX - adj.right), _listInset.top);
+    } else {
+        r = CGRectMake(cv.contentOffset.x + roomX, cv.contentOffset.y + roomY,
+                       _listInset.left, MAX(0, cv.bounds.size.height - roomY));
     }
-    return CGRectMake(x, y, _listInset.left, MAX(0, cv.bounds.size.height - screenY));
+    return cv == self.view ? r : [cv convertRect:r toView:self.view];
 #endif
 }
 
