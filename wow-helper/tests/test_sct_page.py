@@ -57,12 +57,41 @@ class SctPage(unittest.TestCase):
     def test_default_pages_cover_each_activity(self):
         ids = {p['id']: p for p in self.defaults}
         self.assertLessEqual({'pilot', 'ship', 'gunner', 'ifcs', 'foot', 'mine', 'salv', 'scan'}, set(ids))
-        acts = set(re.findall(r"\['([a-z]*)', '[^']*'\]", self.script.split('const ACTS', 1)[1].split(';', 1)[0]))
+        acts = set(re.findall(r"\['([a-z_]*)', '[^']*'\]", self.script.split('const ACTS', 1)[1].split(';', 1)[0]))
         self.assertLessEqual({'', 'pilot', 'crew', 'gunner', 'foot', 'mining', 'salvage', 'scanning'}, acts)
         for p in self.defaults:
             self.assertIn(p.get('act', ''), acts, p['id'])
         shown = [p['act'] for p in self.defaults if p.get('act')]
         self.assertEqual(len(shown), len(set(shown)))            # one default page per activity
+
+    def test_mode_sub_tabs(self):
+        # The pilot, crew and gunner pages have sub-tabs for the operator modes. Each sub-tab is a
+        # default page for one mode, whose first button is the game's own switch to that mode.
+        ids = {p['id']: p for p in self.defaults}
+        modes = re.search(r"const MODE_ACTS = \[([^\]]*)\]", self.script).group(1)
+        modes = set(re.findall(r"'([a-z_]+)'", modes))
+        self.assertEqual(modes, {'combat', 'missile', 'quantum_navigation', 'mining', 'salvage', 'scanning'})
+        switch = {'combat': 'v_set_guns_mode', 'missile': 'v_set_missile_mode', 'quantum_navigation': 'v_set_quantum_mode',
+                  'mining': 'v_set_mining_mode', 'salvage': 'v_set_salvage_mode', 'scanning': 'v_set_scan_mode'}
+        self.assertEqual(set(ids['pilot']['tabs']), {'guns', 'msl', 'qt', 'scan', 'mine', 'salv'})
+        self.assertTrue(ids['ship']['tabs'] and ids['gunner']['tabs'])
+        for p in self.defaults:
+            tabs = p.get('tabs')
+            if tabs is None:
+                continue
+            self.assertIn(p['id'], ('pilot', 'ship', 'gunner'))
+            self.assertEqual(len(tabs), len(set(tabs)))
+            self.assertLessEqual(len(tabs), 8)
+            for t in tabs:
+                self.assertIn(t, ids)
+                self.assertNotIn('tabs', ids[t])                     # a sub-tab has no sub-tabs
+                self.assertIn(ids[t]['act'], modes, t)
+                self.assertEqual(ids[t]['buttons'][0]['a'], switch[ids[t]['act']], t)
+        # older saved decks are migrated, not dropped
+        load = self.script.split('function loadDeck', 1)[1].split('\n}', 1)[0]
+        self.assertIn('d.v !== DECK_V', load)
+        self.assertIn('r.tabs === undefined', load)
+        self.assertIn('const DECK_V = 3', self.script)
 
     def test_layers_leave_out_dangerous_actions_and_one_tap_each(self):
         body = self.script.split('function openLayer', 1)[1].split('function closeLayer', 1)[0]

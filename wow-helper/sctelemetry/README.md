@@ -87,8 +87,9 @@ from `window.HELPER_KEY`, or from `?key=` given once, which it then remembers.
   Game card with FPS, frame, thread and GPU times, VRAM, ping, packet loss and the server's frame
   rate and shard. The proto gives only the current objective, not the full list.
 - **Deck**: pages of buttons, Stream Deck style, kept in the phone's `localStorage`
-  (`sct.deck.v1`, now `{v: 2, pages, cur, follow, layers}`; a saved v1 deck keeps its pages and
-  gains the new defaults it lacks), never on the PC. Edit adds buttons from the game's action list,
+  (`sct.deck.v1`, now `{v: 3, pages, cur, host, follow, layers}`; a saved older deck keeps its
+  pages and buttons and gains the new defaults it lacks, and its PILOT, SHIP and WEP pages gain
+  their mode sub-tabs), never on the PC. Edit adds buttons from the game's action list,
   renames, reorders and removes them, and sets a hold time for holdable actions. Every button is
   one action. Self-destruct, eject and emergency exit are on no default page and layer, and take
   two taps to add.
@@ -99,6 +100,17 @@ from `window.HELPER_KEY`, or from `?key=` given once, which it then remembers.
   pilot) once it has held for 1 s. A page picked by hand stays until the activity changes. It
   waits while the game menu is open, while dead or downed, and while the data is stale. It only
   changes which page is shown; it never sends anything.
+- **Mode sub-tabs**: the game's operator modes are mutually exclusive, so a seat's page has a row
+  of sub-tabs above its buttons, one per mode, each its own page of buttons that starts with the
+  game's switch to that mode (`v_set_guns_mode` and so on). PILOT: PILOT (flight), GUNS, MSL
+  (missiles), QT (quantum), SCAN, MINE, SALV. SHIP: SHIP, SCAN, MINE, SALV. WEP: WEP (turret),
+  MINE, SALV, SCAN. The sub-tab for the mode in `actor.state.operator_mode` is marked with a
+  green dot, and with following on it is shown once the mode has held for 1 s; one picked by hand
+  stays until the mode changes, with the same waits as page following. A mode with no sub-tab on
+  the seat's page shows a page of its own for that mode if there is one that is nobody's sub-tab
+  (so a gunner in guns mode stays on WEP). Sub-tab pages are reached from their row, not the
+  strip. The editor's MODES card picks a page's sub-tabs (up to 8). Picking a sub-tab only changes
+  what is shown.
 - **Hold layers**: buttons down the left edge (configured in the Deck editor's Hold layers card:
   which, and in what order). Hold one with a thumb and a layer covers the page; let go and the
   page is as it was. Emotes and PIT list the game's emote and player-choice actions, one tap one
@@ -153,7 +165,9 @@ tests skip and only the page checks run (`test_sct_page.py`); for all of them:
 `tests/test_sct_fit.py` also needs playwright and its Chromium (add `--with playwright`): it opens
 the page against the demo mock at the Thor (538x425, 468x500), the iPhone companion (402x780,
 874x360) and the pane beside the stream (375x330), and checks that no view, strip page, deck page
-in edit mode or hold layer scrolls or has text under 11 px. To see it, with the mock and helper running:
+or sub-tab (also in edit mode) or hold layer scrolls or has text under 11 px. `tests/test_sct_modes.py`
+needs only playwright: it runs the page on made-up telemetry (`tests/sct_fake.py`) and checks the
+sub-tab following, the hand pick, deck migration and that the sub-tab row fits. To see it, with the mock and helper running:
 `uv run --no-project --with playwright python tests/sct_fit.py http://127.0.0.1:8745/sct/ --out /tmp/sct-fit`
 saves a screenshot of each.
 

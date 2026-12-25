@@ -133,6 +133,16 @@ h3 { margin:0 2px 4px; color:var(--dim); font-size:11px; letter-spacing:.08em; t
 #deckgrid .key.sel { outline:2px solid var(--amber); }
 #deckgrid .key .x { position:absolute; top:1px; right:4px; color:var(--red); font-size:14px; }
 #deckgrid.editing .key { border-style:dashed; }
+/* the operator-mode sub-tabs of a seat's page: on = shown, now = the mode the game reports */
+#subtabs { display:grid; gap:4px; flex:none; }
+#subtabs[hidden] { display:none; }
+.tabs-pick { display:flex; flex-wrap:wrap; gap:4px 10px; margin:4px 0; }
+.tp { display:flex; align-items:center; gap:4px; font-size:12px; }
+.st { min-height:30px; background:var(--panel); border:1px solid var(--line); color:var(--dim); border-radius:8px; font:inherit; font-size:11px; font-weight:700;
+  letter-spacing:.04em; padding:2px 1px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; position:relative; }
+.st.on { color:var(--cyan); border-color:var(--cyan); background:#0d2533; }
+.st.now { box-shadow:inset 0 -3px 0 var(--green); }
+.st.now::after { content:' \2022'; color:var(--green); }
 .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:4px 0; }
 .row label { color:var(--dim); font-size:11px; min-width:52px; }
 input, select { background:#0b121a; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; font-size:14px; min-width:0; }
@@ -261,10 +271,11 @@ body.dead #dead { display:block; animation:dp 3s ease-in-out infinite; } @keyfra
     <div class="blk card" id="gamec" data-l="GAME"><span class="lbl">Game</span><div class="note">–</div></div>
   </section>
   <section id="deck" class="tab">
-    <div class="gblk" id="deckblk"><div class="card" id="selcard" hidden></div><div class="keys" id="deckgrid"></div></div>
+    <div class="gblk" id="deckblk"><div id="subtabs" hidden></div><div class="card" id="selcard" hidden></div><div class="keys" id="deckgrid"></div></div>
     <div class="blk card" id="ed-page" data-l="PAGE" hidden></div>
     <div class="blk card" id="ed-move" data-l="PAGE" hidden></div>
     <div class="blk card" id="ed-follow" data-l="PAGE" hidden></div>
+    <div class="blk card" id="ed-tabs" data-l="MODES" hidden></div>
     <div class="blk card" id="ed-layers" data-l="LAYER" hidden></div>
     <div class="gblk" id="ed-add" data-l="ADD" hidden><div class="row" id="pk-head" style="margin:0"></div><div class="keys" id="pk-list"></div></div>
   </section>
@@ -298,10 +309,12 @@ body.dead #dead { display:block; animation:dp 3s ease-in-out infinite; } @keyfra
 <div id="toast"></div>
 <!-- The pages a new phone starts with, and the ones an older saved deck gains. One action per button;
      nothing that can end the ship or the seat (self-destruct, eject, emergency exit).
-     tests/test_sct_page.py checks both. "act" is the activity that brings the page up by itself. -->
+     tests/test_sct_page.py checks both. "act" is the activity that brings the page up by itself.
+     "tabs" on a seat's page lists the operator-mode pages shown as its sub-tabs (the seat's page
+     itself is the first sub-tab: flight for the pilot, the seat for crew, the turret for a gunner). -->
 <script type="application/json" id="default-pages">
 {"pages": [
-  {"id": "pilot", "name": "PILOT", "act": "pilot", "ship": "", "cols": 4, "buttons": [
+  {"id": "pilot", "name": "PILOT", "act": "pilot", "ship": "", "cols": 4, "tabs": ["guns", "msl", "qt", "scan", "mine", "salv"], "buttons": [
     {"a": "v_flightready", "label": "Flight ready"}, {"a": "v_power_toggle", "label": "Power"},
     {"a": "v_toggle_landing_system", "label": "Gear"}, {"a": "v_lights", "label": "Lights"},
     {"a": "v_master_mode_cycle", "label": "NAV / SCM"}, {"a": "v_toggle_qdrive_engagement", "label": "QT engage"},
@@ -310,18 +323,36 @@ body.dead #dead { display:block; animation:dp 3s ease-in-out infinite; } @keyfra
     {"a": "v_weapon_countermeasure_decoy_launch", "label": "Decoy"}, {"a": "v_weapon_countermeasure_noise_launch", "label": "Noise"},
     {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}, {"a": "v_toggle_all_doors", "label": "Doors"},
     {"a": "v_toggle_all_doorlocks", "label": "Lock"}, {"a": "v_power_toggle_shields", "label": "Shields"}]},
-  {"id": "ship", "name": "SHIP", "act": "crew", "ship": "", "cols": 3, "buttons": [
+  {"id": "ship", "name": "SHIP", "act": "crew", "ship": "", "cols": 3, "tabs": ["scan", "mine", "salv"], "buttons": [
     {"a": "v_flightready", "label": "Flight ready"}, {"a": "v_power_toggle", "label": "Power"},
     {"a": "v_lights", "label": "Lights"}, {"a": "v_toggle_all_doors", "label": "Doors"},
     {"a": "v_toggle_all_doorlocks", "label": "Lock"}, {"a": "v_toggle_all_portlocks", "label": "Port locks"},
     {"a": "v_set_refuel_mode", "label": "Refuel"}, {"a": "v_enter_remote_turret_1", "label": "Turret 1"},
     {"a": "v_enter_remote_turret_2", "label": "Turret 2"}, {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}]},
-  {"id": "gunner", "name": "WEP", "act": "gunner", "ship": "", "cols": 3, "buttons": [
+  {"id": "gunner", "name": "WEP", "act": "gunner", "ship": "", "cols": 3, "tabs": ["mine", "salv", "scan"], "buttons": [
     {"a": "v_set_guns_mode", "label": "Guns"}, {"a": "v_weapon_cycle_preset_fwd", "label": "Next preset"},
     {"a": "v_weapon_gimbals_state_toggle", "label": "Gimbals"}, {"a": "v_weapon_staggered_fire_toggle", "label": "Staggered"},
     {"a": "v_weapon_countermeasure_decoy_launch", "label": "Decoy"}, {"a": "v_weapon_countermeasure_noise_launch", "label": "Noise"},
     {"a": "v_enter_remote_turret_1", "label": "Turret 1"}, {"a": "v_enter_remote_turret_2", "label": "Turret 2"},
     {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}]},
+  {"id": "guns", "name": "GUNS", "act": "combat", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_set_guns_mode", "label": "Guns mode"}, {"a": "v_weapon_preset_next", "label": "Next preset"},
+    {"a": "v_weapon_preset_prev", "label": "Prev preset"}, {"a": "v_weapon_gimbal_mode_cycle_all", "label": "Gimbal mode"},
+    {"a": "v_weapon_change_firemode", "label": "Fire mode"}, {"a": "v_weapon_pip_toggle_lead_lag", "label": "Lead / lag"},
+    {"a": "v_target_lock_selected", "label": "Lock target"}, {"a": "v_target_unlock", "label": "Unlock"},
+    {"a": "v_auto_targeting_toggle_short", "label": "Auto target"}, {"a": "v_weapon_countermeasure_decoy_launch", "label": "Decoy"},
+    {"a": "v_weapon_countermeasure_noise_launch", "label": "Noise"}, {"a": "v_shield_reset_level", "label": "Reset shields"}]},
+  {"id": "msl", "name": "MSL", "act": "missile", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_set_missile_mode", "label": "Missile mode"}, {"a": "v_weapon_cycle_missile_fwd", "label": "Next missile"},
+    {"a": "v_weapon_cycle_missile_back", "label": "Prev missile"}, {"a": "v_weapon_increase_max_missiles", "label": "Armed +"},
+    {"a": "v_weapon_decrease_max_missiles", "label": "Armed −"}, {"a": "v_weapon_reset_max_missiles", "label": "Reset armed"},
+    {"a": "v_target_lock_selected", "label": "Lock target"}, {"a": "v_weapon_toggle_launch_missile", "label": "Launch"},
+    {"a": "v_weapon_countermeasure_decoy_launch", "label": "Decoy"}, {"a": "v_weapon_countermeasure_noise_launch", "label": "Noise"}]},
+  {"id": "qt", "name": "QT", "act": "quantum_navigation", "ship": "", "cols": 3, "buttons": [
+    {"a": "v_set_quantum_mode", "label": "QT mode"}, {"a": "v_toggle_qdrive_engagement", "label": "QT engage"},
+    {"a": "v_starmap", "label": "Star map"}, {"a": "v_set_flight_mode", "label": "Flight mode"},
+    {"a": "v_master_mode_cycle", "label": "NAV / SCM"}, {"a": "v_invoke_ping", "label": "Ping", "hold": 1000},
+    {"a": "v_atc_request", "label": "Request landing"}]},
   {"id": "ifcs", "name": "IFCS", "act": "", "ship": "", "cols": 3, "buttons": [
     {"a": "v_ifcs_speed_limiter_toggle", "label": "Limiter"}, {"a": "v_ifcs_speed_limiter_up", "label": "Limit +", "hold": 500},
     {"a": "v_ifcs_speed_limiter_down", "label": "Limit −", "hold": 500}, {"a": "v_ifcs_vector_decoupling_toggle", "label": "Decoupled"},
@@ -336,6 +367,8 @@ body.dead #dead { display:block; animation:dp 3s ease-in-out infinite; } @keyfra
     {"a": "v_set_mining_mode", "label": "Mining mode"}, {"a": "v_mining_use_consumable1", "label": "Module 1"},
     {"a": "v_mining_use_consumable2", "label": "Module 2"}, {"a": "v_mining_use_consumable3", "label": "Module 3"},
     {"a": "v_toggle_mining_laser_type", "label": "Laser type"}, {"a": "v_mining_use_permanent_modifier", "label": "Modifier"},
+    {"a": "v_toggle_mining_laser_fire", "label": "Fire laser"}, {"a": "v_increase_mining_throttle", "label": "Power +"},
+    {"a": "v_decrease_mining_throttle", "label": "Power −"}, {"a": "v_set_flight_mode", "label": "Flight mode"},
     {"a": "v_invoke_ping", "label": "Ping", "hold": 1000}, {"a": "v_atc_request", "label": "Request landing"}]},
   {"id": "salv", "name": "SALV", "act": "salvage", "ship": "", "cols": 3, "buttons": [
     {"a": "v_set_salvage_mode", "label": "Salvage mode"}, {"a": "v_salvage_toggle_gimbal_mode", "label": "Gimbal"},
@@ -401,7 +434,9 @@ const KEYS = {
     ['G-safe', 'v_ifcs_toggle_gforce_safety', s => SET(s, 'ifcs_g_safe')],
   ],
   'k-modes': [
+    ['Flight', 'v_set_flight_mode', s => OPM(s) === 'flight'],
     ['Guns', 'v_set_guns_mode', s => OPM(s) === 'combat'],
+    ['Missiles', 'v_set_missile_mode', s => OPM(s) === 'missile'],
     ['Mining', 'v_set_mining_mode', s => OPM(s) === 'mining'],
     ['Salvage', 'v_set_salvage_mode', s => OPM(s) === 'salvage'],
     ['Scan', 'v_set_scan_mode', s => OPM(s) === 'scanning'],
@@ -419,7 +454,7 @@ const LIT = {}, SUB = {};
 for (const list of Object.values(KEYS)) for (const [, a, on, sub] of list) { if (on) LIT[a] = on; if (sub) SUB[a] = sub; }
 SUB.v_weapon_countermeasure_decoy_launch = s => { const n = CM(s, 'decoy'); return n === undefined ? '' : n + ' left'; };
 SUB.v_weapon_countermeasure_noise_launch = s => { const n = CM(s, 'noise'); return n === undefined ? '' : n + ' left'; };
-SUB.v_weapon_cycle_preset_fwd = s => (s.weapons || {}).preset_name || '';
+SUB.v_weapon_cycle_preset_fwd = SUB.v_weapon_preset_next = SUB.v_weapon_preset_prev = s => (s.weapons || {}).preset_name || '';
 
 function key(label, action, hold) {
   const b = document.createElement('button');
@@ -632,7 +667,12 @@ function renderGame(s) {
 // ---- deck: Ryi's own button pages, kept in this phone's localStorage only ------------------
 // The activity that brings a page up by itself ('' = only by hand).
 const ACTS = [['', 'None (by hand only)'], ['pilot', 'Pilot seat'], ['crew', 'Crew seat'], ['gunner', 'Gunner seat'], ['foot', 'On foot / EVA'],
-  ['mining', 'Mining'], ['salvage', 'Salvage'], ['scanning', 'Scanning']];
+  ['mining', 'Mining'], ['salvage', 'Salvage'], ['scanning', 'Scanning'], ['combat', 'Guns mode'], ['missile', 'Missile mode'],
+  ['quantum_navigation', 'Quantum mode']];
+// The operator modes (the game's actor.state.operator_mode) that have pages of their own; flight,
+// turret and inactive are the seat's own page.
+const MODE_ACTS = ['combat', 'missile', 'quantum_navigation', 'mining', 'salvage', 'scanning'];
+const DECK_V = 3;
 const LAYER_IDS = ['emotes', 'pit', 'pad', 'interact'];
 const NAME_OK = /^[A-Za-z0-9_.\-]{1,80}$/;
 // Every button is exactly one action name, with a label and an optional hold. Anything else is dropped.
@@ -647,67 +687,124 @@ function cleanPage(p, i) {
   return { id: String(p.id || 'p' + Date.now() + i).slice(0, 40), name: String(p.name || 'Page').slice(0, 24),
     act: ACTS.some(r => r[0] === act) ? act : '', ship: String(p.ship || '').slice(0, 80),
     cols: Math.max(2, Math.min(6, parseInt(p.cols, 10) || 4)),
+    tabs: (Array.isArray(p.tabs) ? p.tabs : []).map(String).filter(x => /^[\w.\-]{1,40}$/.test(x)).slice(0, 8),
     buttons: (Array.isArray(p.buttons) ? p.buttons : []).map(cleanButton).filter(Boolean).slice(0, 48) };
 }
 const DEFAULTS = () => JSON.parse($('default-pages').textContent).pages.map(cleanPage);
 const cleanLayers = l => Array.isArray(l) ? l.filter((x, i) => LAYER_IDS.includes(x) && l.indexOf(x) === i) : LAYER_IDS.slice();
-// A saved deck is kept: an older one gains the starting pages it doesn't have (by id) and the layers.
+// A saved deck is kept: an older one gains the starting pages it doesn't have (by id) and the layers,
+// and (before v3) its PILOT, SHIP and WEP pages gain their mode sub-tabs. No page or button is lost.
 function loadDeck() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem('sct.deck.v1')); } catch (e) { d = null; }
-  let pages = d && Array.isArray(d.pages) ? d.pages.map(cleanPage).filter(Boolean) : DEFAULTS();
+  if (!d || typeof d !== 'object') d = null;
+  const raw = d && Array.isArray(d.pages) ? d.pages : null;
+  let pages = raw ? raw.map(cleanPage).filter(Boolean) : DEFAULTS();
   if (!pages.length) pages = DEFAULTS();
-  if (d && d.v !== 2) for (const p of DEFAULTS()) if (!pages.some(x => x.id === p.id)) pages.push(p);
-  return { v: 2, pages, cur: d && d.cur, follow: d ? d.follow !== false : true, layers: cleanLayers(d && d.v === 2 ? d.layers : null) };
+  if (d && d.v !== DECK_V) {
+    for (const p of DEFAULTS()) {
+      const had = pages.find(x => x.id === p.id), r = raw && raw.find(x => x && x.id === p.id);
+      if (!had) pages.push(p);
+      else if (p.tabs.length && r && r.tabs === undefined) had.tabs = p.tabs.slice();
+    }
+  }
+  return { v: DECK_V, pages, cur: d && d.cur, host: d && typeof d.host === 'string' ? d.host : null, follow: d ? d.follow !== false : true,
+    layers: cleanLayers(d && d.v >= 2 ? d.layers : null) };
 }
 let DECK = loadDeck(), EDIT = false, SEL = -1, ARM = null;
 const saveDeck = () => localStorage.setItem('sct.deck.v1', JSON.stringify(DECK));
 saveDeck();
 const curPage = () => DECK.pages.find(p => p.id === DECK.cur) || DECK.pages[0];
+const pageById = id => DECK.pages.find(p => p.id === id);
+// A seat's page with "tabs" is a host: its sub-tabs are itself and those pages (a page that has tabs
+// of its own is never a sub-tab). A sub-tab page is reached from its host, not from the strip.
+const tabsOf = h => h.tabs.map(pageById).filter((x, i, a) => x && x !== h && !x.tabs.length && a.indexOf(x) === i);
+const isTab = p => DECK.pages.some(h => h !== p && tabsOf(h).includes(p));
+function hostOf(p) {
+  if (tabsOf(p).length) return p;
+  const h = pageById(DECK.host);
+  if (h && tabsOf(h).includes(p)) return h;
+  return DECK.pages.find(x => tabsOf(x).includes(p)) || p;
+}
 
 // ---- which page the activity calls for (display only: it never sends anything) -------------
-// A sub-mode (mining, salvage, scanning) beats the seat, in any seat; a crew seat falls back to the
-// pilot page, a gunner seat to the crew page and then the pilot page. null = can't tell: stay.
+// The seat's page: a crew seat falls back to the pilot page, a gunner seat to the crew page and then
+// the pilot page. An operator mode (guns, missiles, quantum, mining, salvage, scanning) goes first
+// in the chain. null = can't tell: stay.
 function activity(s) {
   const st = (s.actor || {}).state || {}, loco = en(st.locomotion, 'ACTOR_LOCOMOTION_STATE_'), role = en(st.crew_role, 'ACTOR_CREW_ROLE_');
   if (loco === 'on_foot' || loco === 'eva') return ['foot'];
   if (loco !== 'seated' && !s.vehicle) return null;
   const seat = role === 'pilot' ? ['pilot'] : role === 'gunner' ? ['gunner', 'crew', 'pilot'] : ['crew', 'pilot'];
   const op = OPM(s);
-  return ['mining', 'salvage', 'scanning'].includes(op) ? [op].concat(seat) : seat;
+  return MODE_ACTS.includes(op) ? [op].concat(seat) : seat;
 }
+// -> [page id, host id or null]. A mode shows as the seat page's sub-tab for it; when the seat page
+// has none, a page for that mode that is nobody's sub-tab (as before sub-tabs); else the seat page.
 function resolvePage(s) {
   const chain = activity(s); if (!chain) return null;
-  const cls = V(s).class_name || '';
-  for (const a of chain) {
-    const fit = DECK.pages.filter(p => p.act === a && (!p.ship || p.ship === cls));
-    if (fit.length) return (fit.find(p => p.ship) || fit[0]).id;
+  const cls = V(s).class_name || '', fits = p => !p.ship || p.ship === cls;
+  const best = list => { const f = list.filter(fits); return f.length ? (f.find(p => p.ship) || f[0]) : null; };
+  const op = MODE_ACTS.includes(chain[0]) ? chain[0] : null;
+  let seat = null;
+  for (const a of op ? chain.slice(1) : chain) if ((seat = best(DECK.pages.filter(p => p.act === a)))) break;
+  if (op) {
+    const sub = seat && best(tabsOf(seat).filter(p => p.act === op));
+    if (sub) return [sub.id, seat.id];
+    const alone = best(DECK.pages.filter(p => p.act === op && !isTab(p)));
+    if (alone) return [alone.id, null];
   }
-  return null;
+  return seat ? [seat.id, null] : null;
 }
-// The page shown changes only when the page the activity calls for changes and has held for 1 s.
-// A page picked by hand stays until then. Frozen while dead, loading, in the menu or offline.
-let RES = null, PEND = null, PENDT = 0;
+// The page (or sub-tab) shown changes only when the one the activity calls for changes and has held
+// for 1 s. One picked by hand stays until then. Frozen while dead, loading, in the menu or offline.
+let RES = null, RESHOST = null, PEND = null, PENDT = 0;
 function followActivity(s, steady, now) {
   if (!steady) return;
-  const want = resolvePage(s);
-  if (want === null) { PEND = null; return; }
+  const r = resolvePage(s);
+  if (r === null) { PEND = null; return; }
+  const want = r[0] + '|' + (r[1] || '');
   if (want !== PEND) { PEND = want; PENDT = now; }
-  if (PEND === RES || now - PENDT < 1000) return;
-  RES = PEND;
-  if (DECK.follow && !EDIT && DECK.cur !== RES) { DECK.cur = RES; SEL = -1; saveDeck(); }
+  if (PEND === RES + '|' + (RESHOST || '') || now - PENDT < 1000) return;
+  [RES, RESHOST] = r;
+  if (DECK.follow && !EDIT && (DECK.cur !== RES || (RESHOST && DECK.host !== RESHOST))) {
+    DECK.cur = RES; if (RESHOST) DECK.host = RESHOST; SEL = -1; saveDeck();
+  }
   drawDeck();          // also re-marks the page that fits
+}
+// The mode the game reports, among this host's sub-tabs: the sub-tab for it, else the seat's own page.
+function modeNow(s, host) {
+  const op = OPM(s), t = tabsOf(host).find(p => p.act === op);
+  return t ? t.id : host.id;
+}
+// The sub-tab row of the shown page's host (hidden for a page with no sub-tabs). Picking one only
+// changes what is shown.
+function drawSubtabs(p) {
+  const box = $('subtabs'), cur = p || curPage(), h = hostOf(cur), list = [h].concat(tabsOf(h));
+  box.innerHTML = '';
+  box.hidden = list.length < 2;
+  if (box.hidden) return;
+  const W = $('deck').clientWidth || 300, per = Math.max(1, Math.min(list.length, Math.floor((W + 4) / 58)));
+  const rows = Math.ceil(list.length / per);
+  box.style.gridTemplateColumns = `repeat(${Math.ceil(list.length / rows)}, minmax(0, 1fr))`;
+  for (const t of list) {
+    const b = document.createElement('button');
+    b.className = 'st' + (t === cur ? ' on' : ''); b.dataset.pid = t.id; b.textContent = t.name;
+    b.addEventListener('click', () => { DECK.cur = t.id; DECK.host = h.id; SEL = -1; ARM = null; if (PG.deck) PG.deck.key = null; saveDeck(); drawDeck(); });
+    box.appendChild(b);
+  }
 }
 // The deck's pages are entries in the right-hand strip (BLOCKS.deck); this draws the one showing.
 function drawDeck() {
   buildDeckGrid();
-  for (const id of ['selcard', 'ed-page', 'ed-move', 'ed-follow', 'ed-layers', 'ed-add']) $(id).hidden = !EDIT;
+  for (const id of ['selcard', 'ed-page', 'ed-move', 'ed-follow', 'ed-tabs', 'ed-layers', 'ed-add']) $(id).hidden = !EDIT;
   if (EDIT) drawEditor(curPage()); else for (const x of document.querySelectorAll('#deck .ed-lrow')) x.remove();
   if (VIEW === 'deck') layout('deck');
   renderDeckLights(S);
 }
 function buildDeckGrid() {
   const page = curPage(), g = $('deckgrid');
+  drawSubtabs(page);
   g.classList.toggle('editing', EDIT); g.innerHTML = '';
   page.buttons.forEach((b, i) => {
     let el;
@@ -736,8 +833,13 @@ function drawEditor(page) {
     `<div class="row"><button class="btn" id="p-pl">← Move page</button><button class="btn" id="p-pr">Move page →</button></div>` +
     `<div class="row"><button class="btn go" id="p-new">New page</button><button class="btn" id="p-dup">Copy page</button><button class="btn warn" id="p-del">${ARM === 'del' ? 'Tap again to delete' : 'Delete page'}</button></div>`;
   $('ed-follow').innerHTML =
-    `<label class="toggle"><span>Follow what I'm doing<small>Show the page for the seat, mining, salvage or scanning when that changes (after 1 s). A page you pick stays until then.</small></span><input type="checkbox" id="p-follow"${DECK.follow ? ' checked' : ''}></label>` +
+    `<label class="toggle"><span>Follow what I'm doing<small>Show the page for the seat, and the sub-tab for its mode (guns, missiles, quantum, mining, salvage, scanning), when that changes (after 1 s). A page or sub-tab you pick stays until then.</small></span><input type="checkbox" id="p-follow"${DECK.follow ? ' checked' : ''}></label>` +
     `<div class="row"><button class="btn warn" id="p-reset">${ARM === 'reset' ? 'Tap again: back to the starting pages' : 'Reset all pages'}</button></div>`;
+  const host = hostOf(page), cand = DECK.pages.filter(p => p !== host && !p.tabs.length);
+  $('ed-tabs').innerHTML = `<span class="lbl">Sub-tabs of ${esc(host.name)}</span>` +
+    `<div class="tabs-pick">${cand.map(p => `<label class="tp"><input type="checkbox" data-tab="${esc(p.id)}"${host.tabs.includes(p.id) ? ' checked' : ''}` +
+      `${host.tabs.length >= 8 && !host.tabs.includes(p.id) ? ' disabled' : ''}>${esc(p.name)}</label>`).join('')}</div>` +
+    `<div class="note" style="margin:0">Pages shown as tabs above ${esc(host.name)}'s buttons; the one for the mode the game reports is marked.</div>`;
   $('ed-layers').innerHTML = `<span class="lbl">Hold layers</span><div class="note">Buttons at the left edge. Hold one with the left thumb and its layer covers the screen until you let go.</div>`;
   // one block a layer, so a small screen can split them across pages
   for (const x of document.querySelectorAll('#deck .ed-lrow')) x.remove();
@@ -765,6 +867,9 @@ function drawEditor(page) {
   on('e-del', 'click', () => { page.buttons.splice(SEL, 1); SEL = -1; saveDeck(); drawDeck(); });
   on('p-name', 'change', e => { page.name = e.target.value.slice(0, 24) || 'Page'; saveDeck(); drawDeck(); });
   on('p-act', 'change', e => { page.act = e.target.value; RES = null; PEND = null; saveDeck(); drawDeck(); });
+  for (const c of ed.querySelectorAll('[data-tab]')) c.addEventListener('change', () => {
+    host.tabs = c.checked ? host.tabs.concat(c.dataset.tab).slice(0, 8) : host.tabs.filter(x => x !== c.dataset.tab);
+    RES = null; PEND = null; saveDeck(); drawDeck(); });
   for (const c of ed.querySelectorAll('[data-ly]')) c.addEventListener('change', () => {
     DECK.layers = c.checked ? DECK.layers.concat(c.dataset.ly) : DECK.layers.filter(x => x !== c.dataset.ly); saveDeck(); drawRail(); drawDeck(); });
   const ml = (id, d) => { const i = DECK.layers.indexOf(id), j = i + d; if (i < 0 || j < 0 || j >= DECK.layers.length) return;
@@ -1198,8 +1303,15 @@ function viewItems(t) {
   for (const el of $(t).children) {
     if (el.hidden) continue;
     if (el.id === 'deckblk') {
-      for (const p of DECK.pages) out.push({ grid: true, solo: true, el, box: $('deckgrid'), head: $('selcard'), key: 'pg:' + p.id, label: p.name, pid: p.id,
-        match: p.id === RES, n: Math.max(1, p.buttons.length), o: DOPT(p) });
+      // one entry a page that isn't a sub-tab; a host's entry shows whichever of its sub-tabs is picked
+      const cur = curPage(), ch = hostOf(cur);
+      for (const h of DECK.pages) {
+        if (isTab(h)) continue;
+        const p = h === ch ? cur : h;
+        out.push({ grid: true, solo: true, el, box: $('deckgrid'), heads: [$('subtabs'), $('selcard')], prep: () => drawSubtabs(p), key: 'pg:' + h.id,
+          label: h.name, pid: p.id, hid: h.id, match: RES === h.id || (RESHOST === h.id && tabsOf(h).some(t => t.id === RES)),
+          n: Math.max(1, p.buttons.length), o: DOPT(p) });
+      }
     } else if (el.classList.contains('gblk')) {
       const box = el.querySelector('.keys'), head = el.firstElementChild !== box ? el.firstElementChild : null, add = el.id === 'ed-add';
       out.push({ grid: true, solo: add, el, box, head, key: 'g:' + (el.id || el.dataset.l), label: el.dataset.l || '', n: Math.max(1, box.children.length), o: add ? AOPT_ADD : GOPT[t] || GOPT.fly });
@@ -1224,12 +1336,14 @@ function packPages(t) {
     close();                                     // a grid cut into pages
     it.el.classList.remove('off');
     for (const k of it.box.children) k.classList.add('off');
-    const hh = it.head && !it.head.hidden ? it.head.offsetHeight + 6 : 0;
+    if (it.prep) it.prep();
+    const hh = (it.heads || [it.head]).filter(h => h && !h.hidden).reduce((a, h) => a + h.offsetHeight + 6, 0);
     const f = fitGrid(tab.clientWidth, tab.clientHeight - hh, it.n, it.o);
     for (let i = 0; i < f.subs; i++) pages.push({ grid: it, i, f });
     it.el.classList.add('off');
   }
   close();
+  if (t === 'deck') drawSubtabs(curPage());      // as it was before measuring the other pages
   for (const p of pages) {
     if (p.grid) { p.label = p.grid.label; p.key = p.grid.key + ':' + p.i; p.match = !!p.grid.match; continue; }
     const u = [...new Set(p.blocks.map(b => b.label).filter(Boolean))];
@@ -1253,7 +1367,7 @@ function layout(t) {
   let i = pages.findIndex(p => p.key === st.key);
   if (t === 'deck') {                            // the deck page picked (or followed) wins over a page of another deck page
     const g = i >= 0 && pages[i].grid;
-    if (i < 0 || (g && g.pid && g.pid !== curPage().id)) { const j = pages.findIndex(p => p.key === 'pg:' + curPage().id + ':0'); if (j >= 0) i = j; }
+    if (i < 0 || (g && g.pid && g.pid !== curPage().id)) { const j = pages.findIndex(p => p.key === 'pg:' + hostOf(curPage()).id + ':0'); if (j >= 0) i = j; }
   }
   if (i < 0) i = Math.min(st.cur, pages.length - 1);
   st.sig = viewSig(t); st.at = Date.now();
@@ -1263,7 +1377,7 @@ function showPage(t, i, snap) {
   const st = PG[t], p = st.pages[i], tab = $(t); st.cur = i; st.key = p.key;
   const g = p.grid;
   if (g && g.pid && g.pid !== curPage().id) {    // another deck page: draw its buttons (display only)
-    DECK.cur = g.pid; SEL = -1; ARM = null; saveDeck(); buildDeckGrid(); if (EDIT) drawEditor(curPage()); renderDeckLights(S);
+    DECK.cur = g.pid; if (g.hid && g.hid !== g.pid) DECK.host = g.hid; SEL = -1; ARM = null; saveDeck(); buildDeckGrid(); if (EDIT) drawEditor(curPage()); renderDeckLights(S);
   }
   for (const c of tab.children) c.classList.add('off');   // after drawing, which can add blocks
   if (g) {
@@ -1319,6 +1433,8 @@ addEventListener('resize', () => { cancelAnimationFrame(RZ); RZ = requestAnimati
 
 // ---- the frame ----------------------------------------------------------------------------
 function renderDeckLights(s) {
+  const sub = $('subtabs');
+  if (!sub.hidden && s) { const now = modeNow(s, hostOf(curPage())); for (const b of sub.children) b.classList.toggle('now', b.dataset.pid === now); }
   for (const b of document.querySelectorAll('#deckgrid .key[data-a]')) {
     const a = b.dataset.a;
     b.classList.toggle('lit', !!(LIT[a] && LIT[a](s)));

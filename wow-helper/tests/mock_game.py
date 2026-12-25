@@ -6,9 +6,9 @@ TriggerGameAction with the 200 ms rate limit, holdable check and FILTERED while 
 Actions change the fake ship (gear, lights, power, QT, modes, countermeasures) so the page's lit
 buttons can be seen. It also sends weapons, countermeasures, boost and a tracked contract, and with
 --demo it runs a 120 s cycle: combat warnings (missile, hits, a shield face down, low oxygen,
-downed), a quantum jump that arrives at ArcCorp, mining, salvage and scanning, the crew and gunner
-seats, on foot and EVA, a death and a respawn, so the page's alerts, page switching, place banners
-and dead tint can be seen. --debug sends frame stats (game.debug), as
+downed), a quantum jump that arrives at ArcCorp, guns and missile modes, mining, salvage and
+scanning, the crew and gunner seats, on foot and EVA, a death and a respawn, so the page's alerts,
+page and sub-tab switching, place banners and dead tint can be seen. --debug sends frame stats (game.debug), as
 server.game.telemetry.debug.displayinfo=1 does. --seat picks the seat. Tests set the same Ship
 fields directly instead (seat, op, place, debug, dead, frozen).
 
@@ -67,10 +67,22 @@ ACTIONS = [
     ("tractor_beam_vehicle_decrease_distance", "spaceship_salvage", False),
     ("v_scanning_trigger_scan", "spaceship_scanning", True), ("v_inc_scan_focus_level", "spaceship_scanning", False),
     ("v_dec_scan_focus_level", "spaceship_scanning", False),
+    ("v_set_flight_mode", "seat_general", False), ("v_set_missile_mode", "seat_general", False),
+    ("v_weapon_preset_next", "spaceship_weapons", False), ("v_weapon_preset_prev", "spaceship_weapons", False),
+    ("v_weapon_gimbal_mode_cycle_all", "spaceship_weapons", False), ("v_weapon_change_firemode", "spaceship_weapons", False),
+    ("v_weapon_pip_toggle_lead_lag", "spaceship_weapons", False), ("v_target_lock_selected", "spaceship_targeting", False),
+    ("v_target_unlock", "spaceship_targeting", False), ("v_auto_targeting_toggle_short", "spaceship_targeting", False),
+    ("v_shield_reset_level", "spaceship_defensive", False),
+    ("v_weapon_cycle_missile_fwd", "spaceship_missiles", False), ("v_weapon_cycle_missile_back", "spaceship_missiles", False),
+    ("v_weapon_increase_max_missiles", "spaceship_missiles", False), ("v_weapon_decrease_max_missiles", "spaceship_missiles", False),
+    ("v_weapon_reset_max_missiles", "spaceship_missiles", False), ("v_weapon_toggle_launch_missile", "spaceship_missiles", False),
+    ("v_toggle_mining_laser_fire", "spaceship_mining", False), ("v_increase_mining_throttle", "spaceship_mining", True),
+    ("v_decrease_mining_throttle", "spaceship_mining", True),
 ] + [("emote_" + e, "player_emotes", False) for e in (
     "agree angry atease attention blah bored bow burp cheer chicken clap come cry dance disagree failure flex flirt "
     "gasp gloat greet laugh launch point rude salute sit sleep smell taunt threaten wait wave whistle").split()]
-OPMODE = {"v_set_guns_mode": T.ACTOR_OPERATOR_MODE_COMBAT, "v_set_mining_mode": T.ACTOR_OPERATOR_MODE_MINING,
+OPMODE = {"v_set_flight_mode": T.ACTOR_OPERATOR_MODE_FLIGHT, "v_set_missile_mode": T.ACTOR_OPERATOR_MODE_MISSILE,
+          "v_set_guns_mode": T.ACTOR_OPERATOR_MODE_COMBAT, "v_set_mining_mode": T.ACTOR_OPERATOR_MODE_MINING,
           "v_set_salvage_mode": T.ACTOR_OPERATOR_MODE_SALVAGE, "v_set_scan_mode": T.ACTOR_OPERATOR_MODE_SCANNING,
           "v_set_quantum_mode": T.ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION, "v_set_refuel_mode": T.ACTOR_OPERATOR_MODE_REFUEL}
 PLACES = [(("stanton", "Stanton"), ("hurston", "Hurston"), ("lorville", "Lorville")),
@@ -80,7 +92,7 @@ PLACES = [(("stanton", "Stanton"), ("hurston", "Hurston"), ("lorville", "Lorvill
 QT_S = 24          # a quantum jump: 4 s spooling and aligning, 15 s travelling, then 5 s cooldown (arrived)
 # --demo: (start s, seat, operator mode, place) for each part of the 120 s cycle
 DEMO = [(0, "pilot", "FLIGHT", 0), (14, "pilot", "FLIGHT", 1), (18, "pilot", "QUANTUM_NAVIGATION", 1),
-        (42, "pilot", "FLIGHT", 2), (48, "pilot", "MINING", 2), (56, "pilot", "SALVAGE", 2),
+        (42, "pilot", "COMBAT", 2), (45, "pilot", "MISSILE", 2), (48, "pilot", "MINING", 2), (56, "pilot", "SALVAGE", 2),
         (64, "pilot", "SCANNING", 2), (70, "crew", "INACTIVE", 2), (78, "gunner", "TURRET", 2),
         (86, "foot", "INACTIVE", 3), (96, "eva", "INACTIVE", 3), (104, "foot", "INACTIVE", 3), (114, "pilot", "FLIGHT", 0)]
 SEATED = ("pilot", "crew", "gunner")

@@ -1,9 +1,10 @@
 """Checks that no view of the Star Citizen page scrolls, at the screens it is used on.
 
 For each screen size it opens the page in headless Chromium, and for every view (Flight, Mission,
-Deck, Me, All, Settings), every page of the right-hand strip, the deck in edit mode and every hold
-layer (and each page of a layer's strip) it checks that the document doesn't scroll either way, that
-the view doesn't spill out of its box, and that no visible text is smaller than 11 px. With --out it
+Deck, Me, All, Settings), every page of the right-hand strip, every mode sub-tab of a deck page, the deck
+in edit mode and every hold layer (and each page of a layer's strip) it checks that the document
+doesn't scroll either way, that the view (and the row of sub-tabs) doesn't spill out of its box, and
+that no visible text is smaller than 11 px. With --out it
 saves a screenshot of each.
 
 Needs playwright (and its Chromium) and a running helper, e.g. against tests/mock_game.py --demo:
@@ -49,6 +50,13 @@ PROBE = """() => {
 LABELS = """box => [...document.querySelectorAll(box + ' .sb:not(.tool)')].map(b => b.textContent).filter(t => t !== '\u25b2' && t !== '\u25bc')"""
 TAP = """([box, text]) => { const b = [...document.querySelectorAll(box + ' .sb')].find(b => b.textContent === text && !b.disabled);
   if (b) b.click(); return !!b; }"""
+# The deck page's mode sub-tabs (page ids, the host first), a tap on one, and whether the row of
+# them spills: wider than the deck, or a label cut short.
+SUBTABS = """() => [...document.querySelectorAll('#subtabs:not([hidden]) .st')].map(b => b.dataset.pid)"""
+SUBTAP = """id => { const b = document.querySelector('#subtabs .st[data-pid="' + id + '"]'); if (b) b.click(); return !!b; }"""
+SUBROW_SPILL = """() => { const r = document.querySelector('#subtabs:not([hidden])'); if (!r) return false;
+  const W = r.getBoundingClientRect().right;
+  return r.scrollWidth > r.clientWidth + 1 || [...r.children].some(b => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > W + 1); }"""
 
 
 def run(url, out=None, sizes=SIZES, log=print):
@@ -74,6 +82,17 @@ def run(url, out=None, sizes=SIZES, log=print):
                     page.screenshot(path=os.path.join(out, "%s_%s.png" % (name, what.replace(" ", "_").replace("/", "-"))))
                     shots += 1
 
+            def subtabs(what):
+                """A deck page's mode sub-tabs, each tapped and checked, then back to the first."""
+                tabs = page.evaluate(SUBTABS)
+                for pid in tabs[1:]:
+                    page.evaluate(SUBTAP, pid)
+                    check("%s tab %s" % (what, pid))
+                    if page.evaluate(SUBROW_SPILL):
+                        fails.append("%s %s tab %s: the sub-tab row spills" % (name, what, pid))
+                if len(tabs) > 1:
+                    page.evaluate(SUBTAP, tabs[0])
+
             def strip_pages(view, box="#side"):
                 """Every page on a strip: tap through them, with the arrows when there are more."""
                 seen = set()
@@ -84,7 +103,10 @@ def run(url, out=None, sizes=SIZES, log=print):
                     if todo:
                         seen.add(todo[0])
                         page.evaluate(TAP, [box, todo[0]])
-                        check("%s %s" % (view, todo[0].replace("\n", " ")))
+                        what = "%s %s" % (view, todo[0].replace("\n", " "))
+                        check(what)
+                        if view.startswith("deck"):
+                            subtabs(what)
                     elif not page.evaluate(TAP, [box, "\u25bc"]):
                         break
                 if not seen:
