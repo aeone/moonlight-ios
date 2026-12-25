@@ -44,6 +44,7 @@
     NSOperationQueue* _opQueue;
     TemporaryHost* _selectedHost;
     BOOL _showHiddenApps;
+    BOOL _menuPreview;      // DEBUG -menuPreview: made-up hosts only, no discovery or polling
     NSString* _uniqueId;
     NSData* _clientCert;
     DiscoveryManager* _discMan;
@@ -1424,7 +1425,10 @@ static const CGFloat kHostRowHeight = 128;
     [self.collectionView addGestureRecognizer:cellLongPress];
 #endif
     
-    [self retrieveSavedHosts];
+#if DEBUG && !TARGET_OS_TV
+    _menuPreview = [[NSProcessInfo processInfo].arguments containsObject:@"-menuPreview"];
+#endif
+    if (!_menuPreview) [self retrieveSavedHosts];
     _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];
 #if !TARGET_OS_TV
     __weak MainFrameViewController* weakSelf = self;
@@ -1438,7 +1442,7 @@ static const CGFloat kHostRowHeight = 128;
     // not polled), -menuPreviewApps opens the first one's apps and Steam games, -menuPreviewSettings
     // opens the settings at the side.
     NSArray *args = [NSProcessInfo processInfo].arguments;
-    if ([args containsObject:@"-menuPreview"]) {
+    if (_menuPreview) {
         [self addPreviewHosts];
         if ([args containsObject:@"-menuPreviewApps"]) {
             dispatch_async(dispatch_get_main_queue(), ^{ [self openPreviewHost]; });
@@ -1489,6 +1493,7 @@ static const CGFloat kHostRowHeight = 128;
 
 -(void)beginForegroundRefresh
 {
+    if (_menuPreview) { [self updateHosts]; return; }
     if (!_background) {
         // This will kick off box art caching
         [self updateHosts];
@@ -1686,6 +1691,7 @@ static const CGFloat kHostRowHeight = 128;
     // We must copy the array here because it could be modified
     // before our main thread dispatch happens.
     NSArray* hostsCopy = [NSArray arrayWithArray:hosts];
+    if (_menuPreview) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         Log(LOG_D, @"New host list:");
         for (TemporaryHost* host in hostsCopy) {
