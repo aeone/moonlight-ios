@@ -587,6 +587,14 @@ static NSString *TabIcon(NSInteger m) {
         [_spinner stopAnimating];
         _stageLabel.text = @"(laptop view preview: no stream)";
         [_stageLabel sizeToFit];
+        // A stand-in for the video: a display layer of the kind the decoder adds, coloured, so a
+        // screenshot shows where the video is drawn and how big it is
+        AVSampleBufferDisplayLayer *standIn = [[AVSampleBufferDisplayLayer alloc] init];
+        standIn.backgroundColor = [UIColor colorWithRed:0.15 green:0.35 blue:0.75 alpha:1].CGColor;
+        standIn.borderColor = [UIColor systemYellowColor].CGColor;
+        standIn.borderWidth = 3;
+        [_streamView.layer addSublayer:standIn];
+        [_streamView setNeedsLayout];
         [self toggleLaptopMode];
         // -previewLandscape: held in landscape, for simulator screenshots
         if ([[NSProcessInfo processInfo].arguments containsObject:@"-previewLandscape"]) _orientationLock = UIInterfaceOrientationMaskLandscapeRight;

@@ -795,7 +795,7 @@ enum SillWake {
 @objc public final class HostHelperGame: NSObject {
     @objc public let id: Int
     @objc public let name: String
-    init(id: Int, name: String) { self.id = id; self.name = name }
+    @objc public init(id: Int, name: String) { self.id = id; self.name = name }
 }
 
 /// The helper on a Windows host (port 8744: the WoW companion, the System tab, the Star Citizen

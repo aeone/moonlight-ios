@@ -1433,7 +1433,29 @@ static const CGFloat kHostRowHeight = 128;
     };
     [[SillHub shared] start];
 #endif
-        
+#if DEBUG && !TARGET_OS_TV
+    // Simulator screenshots of the menu without a host: -menuPreview adds made-up hosts (not saved,
+    // not polled), -menuPreviewApps opens the first one's apps and Steam games, -menuPreviewSettings
+    // opens the settings at the side.
+    NSArray *args = [NSProcessInfo processInfo].arguments;
+    if ([args containsObject:@"-menuPreview"]) {
+        [self addPreviewHosts];
+        if ([args containsObject:@"-menuPreviewApps"]) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [self openPreviewHost]; });
+        } else {
+            [self updateTitle];
+            [self.view addSubview:hostScrollView];
+            [self updateHosts];
+        }
+        if ([args containsObject:@"-menuPreviewSettings"]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self.revealViewController revealToggle:nil];
+            });
+        }
+        return;
+    }
+#endif
+
     if ([hostList count] == 1) {
         [self hostClicked:[hostList anyObject] view:nil];
     }
@@ -1591,6 +1613,50 @@ static const CGFloat kHostRowHeight = 128;
     // while streaming
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
+
+#if DEBUG && !TARGET_OS_TV
+- (void)addPreviewHosts {
+    NSArray *names = @[@"Freyia", @"Studio Mac", @"Living Room PC"];
+    NSArray *apps = @[@"Desktop", @"Steam Big Picture", @"World of Warcraft", @"Star Citizen", @"Final Fantasy XIV", @"Elite Dangerous", @"Cyberpunk 2077", @"Baldur's Gate 3"];
+    @synchronized(hostList) {
+        for (NSUInteger i = 0; i < names.count; i++) {
+            TemporaryHost *h = [[TemporaryHost alloc] init];
+            h.name = names[i];
+            h.uuid = [NSString stringWithFormat:@"preview-%lu", (unsigned long)i];
+            h.activeAddress = h.localAddress = [NSString stringWithFormat:@"preview%lu.invalid", (unsigned long)i];
+            h.state = i == 2 ? StateOffline : StateOnline;
+            h.pairState = PairStatePaired;
+            NSMutableSet *list = [NSMutableSet set];
+            for (NSUInteger j = 0; j < apps.count; j++) {
+                TemporaryApp *a = [[TemporaryApp alloc] init];
+                a.id = [NSString stringWithFormat:@"%lu", (unsigned long)j + 1];
+                a.name = apps[j];
+                a.host = h;
+                [list addObject:a];
+            }
+            h.appList = list;
+            [hostList addObject:h];
+        }
+    }
+}
+
+- (void)openPreviewHost {
+    TemporaryHost *host = nil;
+    for (TemporaryHost *h in hostList) if ([h.uuid isEqualToString:@"preview-0"]) host = h;
+    if (host == nil) return;
+    _selectedHost = host;
+    [self updateTitle];
+    [self enableUpButton];
+    // made-up Steam games, so no helper is asked
+    _steamAddress = host.activeAddress;
+    NSMutableArray *games = [NSMutableArray array];
+    NSArray *names = @[@"Hades II", @"Factorio", @"Satisfactory", @"Balatro", @"Elden Ring", @"Stardew Valley"];
+    for (NSUInteger i = 0; i < names.count; i++) [games addObject:[[HostHelperGame alloc] initWithId:(NSInteger)i + 100 name:names[i]]];
+    _steamGames = games;
+    [self updateAppsForHost:host];
+    [self updateHosts];
+}
+#endif
 
 - (void) retrieveSavedHosts {
     DataManager* dataMan = [[DataManager alloc] init];
