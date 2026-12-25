@@ -240,6 +240,10 @@ typedef NS_ENUM(NSInteger, SWRevealToggleAnimationType)
 // Negative values indicate that the reveal width should be computed by substracting the full front view width,
 // so the revealed frontView width is kept constant when bounds change as opposed to the rear or right width.
 @property (nonatomic) CGFloat rearViewRevealWidth;
+// The width the rear view is actually revealed by: rearViewRevealWidth, but never so wide that the
+// front view leaves the screen (a phone in portrait is narrower than the 510 default); 56 points of
+// the front view stay in sight, to tap or drag it back.
+- (CGFloat)effectiveRearRevealWidth;
 @property (nonatomic) CGFloat rightViewRevealWidth; // <-- simetric implementation of the above for the rightViewController
 
 // Defines how much of an overdraw can occur when dragging further than 'rearViewRevealWidth', default is 60.

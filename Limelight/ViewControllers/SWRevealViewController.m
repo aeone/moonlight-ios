@@ -271,8 +271,7 @@ static CGFloat scaledValue( CGFloat v1, CGFloat min2, CGFloat max2, CGFloat min1
 {
     CGRect bounds = self.bounds;
     
-    CGFloat rearRevealWidth = _c.rearViewRevealWidth;
-    if ( rearRevealWidth < 0) rearRevealWidth = bounds.size.width + _c.rearViewRevealWidth;
+    CGFloat rearRevealWidth = [_c effectiveRearRevealWidth];
     
     CGFloat rearXLocation = scaledValue(xLocation, -_c.rearViewRevealDisplacement, 0, 0, rearRevealWidth);
     
@@ -1017,11 +1016,21 @@ const int FrontViewPositionNone = 0xff;
     }
     else
     {
-        *pRevealWidth = _rearViewRevealWidth;
+        *pRevealWidth = [self effectiveRearRevealWidth];
         *pRevealOverdraw = _rearViewRevealOverdraw;
+        return;
     }
     
     if (*pRevealWidth < 0) *pRevealWidth = _contentView.bounds.size.width + *pRevealWidth;
+}
+
+- (CGFloat)effectiveRearRevealWidth
+{
+    CGFloat full = _contentView != nil ? _contentView.bounds.size.width : self.view.bounds.size.width;
+    CGFloat w = _rearViewRevealWidth;
+    if (w < 0) w = full + w;
+    if (full > 0) w = MIN(w, MAX(240.0f, full - 56.0f));
+    return w;
 }
 
 - (void)_getBounceBack:(BOOL*)pBounceBack pStableDrag:(BOOL*)pStableDrag forSymetry:(int)symetry
@@ -1050,7 +1059,7 @@ const int FrontViewPositionNone = 0xff;
 
     int symetry = *xLocation<0 ? -1 : 1;
     
-    CGFloat xWidth = symetry < 0 ? _rightViewRevealWidth : _rearViewRevealWidth;
+    CGFloat xWidth = symetry < 0 ? _rightViewRevealWidth : [self effectiveRearRevealWidth];
     if ( xWidth < 0 ) xWidth = _contentView.bounds.size.width + xWidth;
     
     *progress = *xLocation/xWidth * symetry;
@@ -1063,7 +1072,7 @@ const int FrontViewPositionNone = 0xff;
 
     int symetry = *xLocation<0 ? -1 : 1;
     
-    CGFloat xWidth = symetry < 0 ? _rightViewRevealWidth : _rearViewRevealWidth;
+    CGFloat xWidth = symetry < 0 ? _rightViewRevealWidth : [self effectiveRearRevealWidth];
     CGFloat xOverWidth = symetry < 0 ? _rightViewRevealOverdraw : _rearViewRevealOverdraw;
     
     if ( xWidth < 0 ) xWidth = _contentView.bounds.size.width + xWidth;

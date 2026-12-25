@@ -10,6 +10,7 @@
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
+#import "SWRevealViewController.h"
 
 #import <VideoToolbox/VideoToolbox.h>
 #import <AVFoundation/AVFoundation.h>
@@ -18,6 +19,7 @@
     NSInteger _bitrate;
     NSInteger _lastSelectedResolutionIndex;
     BOOL _safeAreaPadded;
+    NSMapTable<UIView *, NSNumber *> *_designWidths;   // each control's width in the storyboard
 }
 
 @dynamic overrideUserInterfaceStyle;
@@ -98,6 +100,8 @@ CGSize resolutionTableWindowSize;
         [self updateResolutionDisplayViewText];
     }
 
+    [self fitControlsToWidth];
+
     CGFloat highestViewY = 0;
     
     // Enumerate the scroll view's subviews looking for the
@@ -122,6 +126,24 @@ CGSize resolutionTableWindowSize;
     // Add a bit of padding so the view doesn't end right at the button of the display
     self.scrollView.contentSize = CGSizeMake(self.scrollView.contentSize.width,
                                              highestViewY + 20);
+}
+
+// The controls are laid out for the side bar's 510 points; on a phone in portrait the side bar is
+// narrower (SWRevealViewController keeps part of the menu in sight), so they shrink to fit what is
+// shown of it, and grow back to their own width when there is room again.
+- (void)fitControlsToWidth {
+    SWRevealViewController *reveal = self.revealViewController;
+    CGFloat shown = reveal != nil ? [reveal effectiveRearRevealWidth] : self.view.bounds.size.width;
+    if (shown <= 0) return;
+    if (_designWidths == nil) _designWidths = [NSMapTable weakToStrongObjectsMapTable];
+    for (UIView *v in self.view.subviews) {
+        if ([NSStringFromClass([v class]) hasPrefix:@"_"]) continue;   // the scroll indicators
+        NSNumber *design = [_designWidths objectForKey:v];
+        if (design == nil) { design = @(v.frame.size.width); [_designWidths setObject:design forKey:v]; }
+        CGRect f = v.frame;
+        CGFloat w = MIN(design.doubleValue, MAX(60.0, shown - f.origin.x - 12));
+        if (fabs(f.size.width - w) > 0.5) { f.size.width = w; v.frame = f; }
+    }
 }
 
 // Adjust the subviews for the safe area on the iPhone X.

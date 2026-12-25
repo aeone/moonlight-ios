@@ -129,15 +129,18 @@ static NSMutableSet* hostList;
     });
 }
 
+// With no title the button still drew its (empty) glass capsule at the top right: hidden as well
 - (void)disableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:nil];
+    if (@available(iOS 16.0, *)) self->_upButton.hidden = YES;
 #endif
 }
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:@"Select New Host"];
+    if (@available(iOS 16.0, *)) self->_upButton.hidden = NO;
 #endif
 }
 
