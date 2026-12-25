@@ -6,6 +6,7 @@
 #import "Controller.h"
 #import "Limelight.h"
 #import "SillInputHook.h"
+#import "InputLayouts.h"
 #import "Moonlight-Swift.h"
 @import WebKit;
 
@@ -274,6 +275,9 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
         if (saved.length) [_rows addObject:[self button:@"Use the default" action:@selector(useDefault:) tag:i]];
         i++;
     }
+    [_rows addObject:[self label:@"Input layout" size:15 color:fg bold:YES]];
+    [_rows addObject:[self label:@"Remaps the pad's buttons (to other buttons, keys or the mouse, with hold layers) before they go to the stream. Applies at once." size:13 color:dim bold:NO]];
+    [_rows addObject:[self button:[@"Input layout: " stringByAppendingString:[self activeLayoutTitle]] action:@selector(chooseInputLayout:) tag:0]];
     [_rows addObject:[self label:@"Stream" size:15 color:fg bold:YES]];
     [_rows addObject:[self label:@"The eye button at the top right hides the stream and gives the companion the whole screen; it stays connected, so keys and pages still work. Tap it again to show the stream." size:13 color:dim bold:NO]];
     BOOL hiddenAtStart = [[NSUserDefaults standardUserDefaults] boolForKey:@"CompanionOnlyAtStart"];
@@ -314,6 +318,30 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
 - (void)useDefault:(UIButton *)b {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:SettingsPages()[b.tag][@"key"]];
     [self rebuild];
+}
+
+- (NSString *)activeLayoutTitle {
+    NSString *active = [InputLayouts activeId];
+    for (NSDictionary *l in [InputLayouts available]) if ([l[@"id"] isEqualToString:active]) return l[@"title"];
+    return @"Off";
+}
+
+- (void)chooseInputLayout:(UIButton *)b {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Input layout" message:@"The layouts bundled with the app (input-layouts/ in the repo)" preferredStyle:UIAlertControllerStyleActionSheet];
+    [a addAction:[UIAlertAction actionWithTitle:@"Off: buttons as they are" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        [InputLayouts setActiveId:nil];
+        [self rebuild];
+    }]];
+    for (NSDictionary *l in [InputLayouts available]) {
+        [a addAction:[UIAlertAction actionWithTitle:l[@"title"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            [InputLayouts setActiveId:l[@"id"]];
+            [self rebuild];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = b;
+    a.popoverPresentationController.sourceRect = b.bounds;
+    [[self owner] presentViewController:a animated:YES completion:nil];
 }
 
 - (void)toggleCompanionOnlyAtStart {

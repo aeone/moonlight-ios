@@ -12,12 +12,24 @@
 #import "OnScreenControls.h"
 
 #import "DataManager.h"
+#import "InputLayouts.h"
 #include "Limelight.h"
 
 @import GameController;
 @import AudioToolbox;
 
 static const double MOUSE_SPEED_DIVISOR = 1.25;
+
+// Where the input layer's keys and mouse buttons go: the stream
+static void LayoutKey(void *ctx, uint8_t vk, bool down, uint8_t mods) {
+    LiSendKeyboardEvent(0x8000 | vk, down ? KEY_ACTION_DOWN : KEY_ACTION_UP, (char)mods);
+}
+
+static void LayoutMouse(void *ctx, uint8_t button, bool down) {
+    LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, button);
+}
+
+static const ILSink LayoutSink = { LayoutKey, LayoutMouse, NULL };
 
 @implementation ControllerSupport {
     id _controllerConnectObserver;
@@ -47,6 +59,11 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     char _controllerNumbers;
     bool _multiController;
     bool _swapABXYButtons;
+
+    // The input layer (input-layouts/SCHEMA.md): NULL when no layout is chosen
+    ILLayout *_layout;
+    ILState _layoutState[4];    // by the controller number sent to the host
+    id _layoutObserver;
 }
 
 // UPDATE_BUTTON_FLAG(controller, flag, pressed)
@@ -355,6 +372,15 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                 rightStickY = MAX_MAGNITUDE(rightStickY, controller.mergedWithController.lastRightStickY);
             }
             
+            // The input layer, the one mapping step before pad input goes out: physical pads,
+            // the on-screen controls and the companion's pad buttons all come through here.
+            // With no layout chosen, input passes unchanged.
+            if (_layout) {
+                int sent = _multiController ? controller.playerIndex : 0;
+                il_map(_layout, &_layoutState[sent & 3], buttonFlags, leftTrigger, rightTrigger,
+                       &buttonFlags, &leftTrigger, &rightTrigger, &LayoutSink);
+            }
+
             // Player 1 is always present for OSC
             LiSendMultiControllerEvent(_multiController ? controller.playerIndex : 0, [self getActiveGamepadMask],
                                        buttonFlags, leftTrigger, rightTrigger,
@@ -965,6 +991,10 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
         // If the mouse and keyboard disconnect later, it will reappear when the
         // first OSC input is received.
         LiSendMultiControllerEvent(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        // and the input layer lets go of anything controller 0 held through it
+        [_controllerStreamLock lock];
+        il_release_all(&_layoutState[0], &LayoutSink);
+        [_controllerStreamLock unlock];
     }
     
     [_osc setLevel:level];
@@ -1097,6 +1127,11 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 
     _oscController = [[Controller alloc] init];
     _oscController.playerIndex = 0;
+
+    [self reloadInputLayout];
+    _layoutObserver = [[NSNotificationCenter defaultCenter] addObserverForName:InputLayoutChangedNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+        [self reloadInputLayout];
+    }];
 
     DataManager* dataMan = [[DataManager alloc] init];
     _oscEnabled = (OnScreenControlsLevel)[[dataMan getSettings].onscreenControls integerValue] != OnScreenControlsLevelOff;
@@ -1235,6 +1270,19 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     return self;
 }
 
+// Swaps in the layout chosen now, letting go of every key and mouse button the old one held
+-(void) reloadInputLayout
+{
+    [_controllerStreamLock lock];
+    for (int i = 0; i < 4; i++) {
+        il_release_all(&_layoutState[i], &LayoutSink);
+    }
+    free(_layout);
+    _layout = [InputLayouts copyActiveLayout];
+    Log(LOG_I, @"Input layout: %@", _layout ? [InputLayouts activeId] : @"none");
+    [_controllerStreamLock unlock];
+}
+
 -(void) connectionEstablished
 {
     for (Controller* controller in [_controllers allValues]) {
@@ -1251,6 +1299,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     [[NSNotificationCenter defaultCenter] removeObserver:_mouseDisconnectObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_keyboardConnectObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_keyboardDisconnectObserver];
+    [[NSNotificationCenter defaultCenter] removeObserver:_layoutObserver];
     
     _controllerConnectObserver = nil;
     _controllerDisconnectObserver = nil;
@@ -1258,6 +1307,15 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     _mouseDisconnectObserver = nil;
     _keyboardConnectObserver = nil;
     _keyboardDisconnectObserver = nil;
+    _layoutObserver = nil;
+    
+    [_controllerStreamLock lock];
+    for (int i = 0; i < 4; i++) {
+        il_release_all(&_layoutState[i], &LayoutSink);
+    }
+    free(_layout);
+    _layout = NULL;
+    [_controllerStreamLock unlock];
     
     _controllerNumbers = 0;
     

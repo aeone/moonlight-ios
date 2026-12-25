@@ -1,0 +1,32 @@
+{
+  "$comment": "An example to try the input layer with: every kind of binding once, and one hold layer.",
+  "schema": 1,
+  "id": "example",
+  "title": "Example: A/B swapped, LB for hotkeys",
+  "version": "2026-12-25.1",
+  "bindings": {
+    "a": {"pad": "b"},
+    "b": {"pad": "a"},
+    "back": {"key": "m"},
+    "rs": {"mouse": "left"},
+    "guide": {"none": true}
+  },
+  "layers": [
+    {
+      "id": "hotkeys",
+      "label": "Hotkeys",
+      "hold": "lb",
+      "bindings": {
+        "a": {"key": "1"},
+        "b": {"key": "2"},
+        "x": {"key": "3"},
+        "y": {"key": "4"},
+        "up": {"key": "lctrl+1"},
+        "down": {"key": "lctrl+2"},
+        "rt": {"mouse": "left"},
+        "rb": {"mouse": "right"},
+        "start": {"key": "escape"}
+      }
+    }
+  ]
+}
