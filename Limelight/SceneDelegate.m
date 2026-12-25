@@ -84,7 +84,36 @@
 
 // ---------------------------------------------------------------------------------------------
 NSString *const ExternalDisplayChangedNotification = @"ExternalDisplayChanged";
+NSString *const ExternalDisplayPhoneShowsStreamKey = @"ExternalDisplayPhoneShowsStream";
 static UIWindow *gExternalWindow;
+
+// The external screen's root: whatever is put in it (the stream view, or the copy of it) fills it,
+// including when the screen's size arrives after the view was added (a new screen is laid out late)
+// or changes. The phone's own layout passes don't run then, so this is the only thing that keeps the
+// stream the size of the screen.
+@interface ExternalHostViewController : UIViewController
+@end
+
+@implementation ExternalHostViewController
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGRect b = self.view.bounds;
+    for (UIView *v in self.view.subviews) {
+        if (!CGAffineTransformIsIdentity(v.transform)) v.transform = CGAffineTransformIdentity;
+        if (!CGRectEqualToRect(v.frame, b)) v.frame = b;
+        if ([v isKindOfClass:[UIScrollView class]]) {
+            // the stream in absolute touch mode: a zoomable scroll view around the stream view
+            UIScrollView *sc = (UIScrollView *)v;
+            UIView *inner = sc.subviews.firstObject;
+            if (inner != nil && !CGSizeEqualToSize(sc.contentSize, b.size)) {
+                [sc setZoomScale:1.0f animated:NO];
+                inner.frame = CGRectMake(0, 0, b.size.width, b.size.height);
+                sc.contentSize = b.size;
+            }
+        }
+    }
+}
+@end
 
 UIView *ExternalDisplayHostView(void) {
     return gExternalWindow.rootViewController.view;
@@ -94,7 +123,7 @@ UIView *ExternalDisplayHostView(void) {
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
     if (![scene isKindOfClass:[UIWindowScene class]]) return;
     UIWindow *w = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    UIViewController *vc = [[UIViewController alloc] init];
+    UIViewController *vc = [[ExternalHostViewController alloc] init];
     vc.view.backgroundColor = UIColor.blackColor;
     w.rootViewController = vc;
     w.hidden = NO;           // visible, but not key: the phone's window keeps the keyboard and touches

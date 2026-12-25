@@ -36,7 +36,22 @@ stream's video layer is given no frames (`+[VideoDecoderRenderer setPresenting:]
 minimap still gets them), so nothing is decoded or drawn for it; showing it again asks the host for a
 full frame. Picture in picture doesn't start by itself while it is on. Tap the eye (yellow while on)
 again to show the stream. Settings tab > Stream > "Start with the stream hidden" (`CompanionOnlyAtStart`)
-starts each stream this way. An external screen keeps showing the stream.
+starts each stream this way. An external screen keeps showing the stream (or its copy, below).
+
+**External screen** (iOS 27: a `UISceneAccessory` the stream screen registers; `ExternalSceneDelegate`
+in `SceneDelegate.m`). Two ways, chosen in Settings tab > External screen or with the button left of the
+eye (shown only while a screen is connected; yellow when the phone shows the stream too), key
+`ExternalDisplayPhoneShowsStream`:
+- *The phone is the companion* (the default, and how it always worked): the stream view moves to the
+  external screen, and the phone is all companion. Unfolded, a second pane takes the stream's place
+  above the bottom one (the eye gives one pane the whole phone, as in companion only); half folded, a
+  pane on each side of the fold; the full keyboard tab can take the whole phone.
+- *The phone shows the stream too*: the phone keeps the stream as with no screen (touch input, zoom,
+  laptop view, companion only all as usual), and the external screen shows a copy, a second display
+  layer fed the same frames (`+[VideoDecoderRenderer setScreenMirrorLayer:]`, fitted to the screen with
+  the video's shape). Hiding the stream with the eye hides it on the phone only.
+The external screen's root controller keeps whatever is on it the size of that screen, including when
+the screen is laid out after the stream arrives.
 
 WoW helper: `wow-helper/wow_helper.py`, runs on Freyia (`C:\Users\Ryielle\wow_helper.py`, scheduled task
 "WoW companion helper", firewall rule "WoW companion helper 8744", port 8744, binds 0.0.0.0).

@@ -25,8 +25,8 @@ import StreamProtocol
     @objc public var onVideoSize: ((Int, Int) -> Void)?
     /// The session ended by itself; the text says why. Not called after `stop`.
     @objc public var onEnded: ((String) -> Void)?
-    /// A second layer that gets every frame too (the zoom view's minimap); nil when there is none.
-    @objc public var mirrorLayer: (() -> AVSampleBufferDisplayLayer?)?
+    /// Layers that get every frame too (the zoom view's minimap, the copy on an external screen).
+    @objc public var mirrorLayers: (() -> [AVSampleBufferDisplayLayer])?
 
     // The session queue owns these.
     private var connection: NWConnection?
@@ -463,7 +463,7 @@ import StreamProtocol
                 return
             }
             self.layer.enqueue(sample)
-            if let mirror = self.mirrorLayer?() {
+            for mirror in self.mirrorLayers?() ?? [] {
                 if mirror.status == .failed { mirror.flush() }
                 mirror.enqueue(sample)
             }

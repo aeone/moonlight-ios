@@ -22,7 +22,10 @@
 - (void)setHdrMode:(BOOL)enabled;
 // A second layer that gets every frame too (the zoom mode's minimap); pass nil to stop
 + (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer;
-+ (AVSampleBufferDisplayLayer *)mirrorLayer;
+// Another one: the copy of the stream on an external screen while the phone shows the stream too
++ (void)setScreenMirrorLayer:(AVSampleBufferDisplayLayer *)layer;
+// Every layer that gets a copy of the frames now (either of the two above)
++ (NSArray<AVSampleBufferDisplayLayer *> *)mirrorLayers;
 // NO: frames still arrive (and still go to the mirror layer) but are not given to the stream's own
 // layer, so nothing is decoded for it (the companion-only layout, the stream hidden). Back to YES, the
 // layer waits for the next full frame; the caller asks the host for one.

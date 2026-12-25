@@ -28,7 +28,7 @@ How the app detects "half folded". I don't know a public iOS API for hinge angle
 
 End goal: one Moonlight build where, on iOS, a half-folded phone puts one of these in the bottom half:
 controller, keyboard + trackpad, WoW companion display, or Star Citizen companion display.
-With an external display connected, the whole phone screen can be the companion while the stream goes to the external display.
+With an external display connected, the whole phone screen can be the companion while the stream goes to the external display (the default), or the phone can keep the stream and the external display shows a copy (Settings tab > External screen; see BOTTOM-SCREEN-SPEC.md).
 Also a build for the AYN Thor (Android, dual screen), with the companion on the lower display.
 
 Done on iOS (feat/laptop-view): keyboard + trackpad (UK layout, scroll, middle click), gamepad, deck (macro keys, proof of concept),

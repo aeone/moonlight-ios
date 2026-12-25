@@ -60,8 +60,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #if !TARGET_OS_TV
 static int gHalf;            // 1: layout drawn upside down (forced portrait lands the wrong way up)
 static BOOL gRot;            // laptop layout drawn rotated a quarter turn (fold runs up and down in the interface)
-static CGRect gLastStream;
-static int gLastRot;
 
 // What the pane needs from the stream controller
 @class StreamFrameViewController;
@@ -367,6 +365,26 @@ static NSString *TabIcon(NSInteger m) {
 @end
 #endif
 
+#if !TARGET_OS_TV
+// The copy of the stream on an external screen while the phone shows the stream too: a display layer
+// fed the same frames (VideoDecoderRenderer's screen mirror), fitted to the screen with the video's
+// own shape.
+@interface ExternalMirrorView : UIView
+@end
+
+@implementation ExternalMirrorView
++ (Class)layerClass { return [AVSampleBufferDisplayLayer class]; }
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = UIColor.blackColor;
+        self.userInteractionEnabled = NO;
+        ((AVSampleBufferDisplayLayer *)self.layer).videoGravity = AVLayerVideoGravityResizeAspect;
+    }
+    return self;
+}
+@end
+#endif
+
 @implementation StreamFrameViewController {
     ControllerSupport *_controllerSupport;
     StreamManager *_streamMan;
@@ -389,6 +407,12 @@ static NSString *TabIcon(NSInteger m) {
     BOOL _extAttached;          // the stream is on an external screen
     BOOL _userIsInteracting;
     CGSize _keyboardSize;
+    // Where the stream was last placed on the phone, and how (0 plain, 1 turned a quarter, 2 upside
+    // down). Kept per stream screen: a new screen's stream view starts at the storyboard's size.
+    CGRect _placedStream;
+    int _placedTurn;
+    BOOL _presenting;           // the stream's own layer is given frames (VideoDecoderRenderer)
+    UIView *_extMirror;         // the copy of the stream on the external screen, while the phone shows it too
 #if !TARGET_OS_TV
     BOOL _laptopMode;
     CompanionPane *_bottomPane;   // below the stream (or the fold)
@@ -403,6 +427,7 @@ static NSString *TabIcon(NSInteger m) {
     UIButton *_laptopButton;
     UIButton *_lockButton;
     UIButton *_companionButton;   // hides and shows the stream
+    UIButton *_extModeButton;     // with an external screen: the phone shows the stream too, or is the companion
     UIInterfaceOrientationMask _orientationLock;   // 0: turns freely
     // Half-folded: which portrait, read from gravity (UIKit's own guess misses one of the poses)
     CMMotionManager *_foldMotion;
@@ -447,22 +472,76 @@ static NSString *TabIcon(NSInteger m) {
 #endif
 }
 
+// Two ways to use an external screen (ExternalDisplayPhoneShowsStreamKey, the Settings tab and the
+// button by the eye): by default the stream moves there and the phone is the companion; or the
+// phone keeps the stream, as with no screen, and the screen shows a copy of it.
 - (void)syncExternalDisplay {
     UIView *host = ExternalDisplayHostView();
     UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
     if (sv == nil) return;
-    if (host != nil && !_extAttached) {
+    BOOL phoneToo = [[NSUserDefaults standardUserDefaults] boolForKey:ExternalDisplayPhoneShowsStreamKey];
+    BOOL move = host != nil && !phoneToo;
+    BOOL copy = host != nil && phoneToo;
+    if (move && sv.superview != host) {
         _extAttached = YES;
-        [host addSubview:sv];
-    } else if (host == nil && _extAttached) {
+        [host addSubview:sv];            // the screen's own controller makes it fill the screen
+        [host setNeedsLayout];
+    } else if (!move && _extAttached) {
         _extAttached = NO;
         [self.view insertSubview:sv atIndex:0];
         [_topPane remove];
         _topPane = nil;
-        gLastStream = CGRectZero;      // force the phone layout to place it again
+        _placedStream = CGRectNull;      // place it on the phone again
     }
+    if (copy && _extMirror.superview != host) {
+        [_extMirror removeFromSuperview];
+        _extMirror = [[ExternalMirrorView alloc] initWithFrame:host.bounds];
+        [host addSubview:_extMirror];
+        [host setNeedsLayout];
+        [VideoDecoderRenderer setScreenMirrorLayer:(AVSampleBufferDisplayLayer *)_extMirror.layer];
+        if (_streamMan != nil) LiRequestIdrFrame();   // the copy starts from a full frame
+    } else if (!copy && _extMirror != nil) {
+        [VideoDecoderRenderer setScreenMirrorLayer:nil];
+        [_extMirror removeFromSuperview];
+        _extMirror = nil;
+    }
+    [self updateExtModeButton];
     [self fullKeyboardAvailabilityChanged];
+    [self updateBottomHalf];
     [self.view setNeedsLayout];
+}
+
+- (void)toggleExternalDisplayMode {
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setBool:![d boolForKey:ExternalDisplayPhoneShowsStreamKey] forKey:ExternalDisplayPhoneShowsStreamKey];
+    [[NSNotificationCenter defaultCenter] postNotificationName:ExternalDisplayChangedNotification object:nil];
+}
+
+- (void)updateExtModeButton {
+    if (_extModeButton == nil) return;
+    BOOL screen = ExternalDisplayHostView() != nil;
+    BOOL phoneToo = [[NSUserDefaults standardUserDefaults] boolForKey:ExternalDisplayPhoneShowsStreamKey];
+    BOOL was = _extModeButton.hidden;
+    _extModeButton.hidden = !screen;
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
+    UIImage *img = [UIImage systemImageNamed:(phoneToo ? @"rectangle.on.rectangle" : @"rectangle.split.1x2") withConfiguration:config];
+    [_extModeButton setImage:img forState:UIControlStateNormal];
+    [_extModeButton setTitle:(img == nil ? (phoneToo ? @"2" : @"1") : nil) forState:UIControlStateNormal];
+    _extModeButton.tintColor = phoneToo ? [UIColor systemYellowColor] : [UIColor whiteColor];
+    _extModeButton.alpha = phoneToo ? 0.9 : 0.55;
+    _extModeButton.accessibilityLabel = phoneToo ? @"External screen: the phone shows the stream too. Tap to make the phone the companion"
+                                                 : @"External screen: the phone is the companion. Tap to show the stream on the phone too";
+    if (was != _extModeButton.hidden) [self.view setNeedsLayout];
+}
+
+- (void)updatePresenting {
+    // The stream's own layer gets frames whenever the phone shows it or it's on the external screen
+    BOOL present = ![self streamHiddenOnPhone];
+    if (present == _presenting) return;
+    _presenting = present;
+    [VideoDecoderRenderer setPresenting:present];
+    if (present && _streamMan != nil) LiRequestIdrFrame();   // the layer starts again from a full frame
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -472,6 +551,11 @@ static NSString *TabIcon(NSInteger m) {
         [[NSNotificationCenter defaultCenter] removeObserver:self name:ExternalDisplayChangedNotification object:nil];
         UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
         if (_extAttached) { [sv removeFromSuperview]; _extAttached = NO; }
+        if (_extMirror != nil) {
+            [VideoDecoderRenderer setScreenMirrorLayer:nil];
+            [_extMirror removeFromSuperview];
+            _extMirror = nil;
+        }
 #if defined(__IPHONE_27_0)
         if (@available(iOS 27.0, *)) {
             if (_extRegistration != nil) { [self unregisterSceneAccessory:_extRegistration]; _extRegistration = nil; }
@@ -506,8 +590,10 @@ static NSString *TabIcon(NSInteger m) {
 #if !TARGET_OS_TV
     // Settings tab > Stream: start with the stream hidden and the companion on the whole screen
     _companionOnly = [[NSUserDefaults standardUserDefaults] boolForKey:@"CompanionOnlyAtStart"];
-    [VideoDecoderRenderer setPresenting:!_companionOnly];
+    _presenting = !_companionOnly;
+    [VideoDecoderRenderer setPresenting:_presenting];
 #endif
+    _placedStream = CGRectNull;
     
     _stageLabel = [[UILabel alloc] init];
     [_stageLabel setUserInteractionEnabled:NO];
@@ -716,32 +802,32 @@ static NSString *TabIcon(NSInteger m) {
     // Companion only: the stream keeps its size and place (and its resolution), it is just not shown
     hidden = [self streamHiddenOnPhone];
     (_scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView).hidden = hidden;
+    [self updatePresenting];
 #endif
+    UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
+    int turn = rot ? 1 : (gHalf && _laptopMode ? 2 : 0);
     if (hidden) {
         // not shown: left where it was, placed again when it comes back
     }
     else if (_extAttached) {
-        UIView *host = ExternalDisplayHostView();
-        UIView *sv = _scrollView != nil ? (UIView *)_scrollView : (UIView *)_streamView;
-        if (host != nil) {
-            CGRect hb = host.bounds;
-            sv.transform = CGAffineTransformIdentity;
-            sv.frame = hb;
-            if (_scrollView != nil) { _streamView.frame = CGRectMake(0, 0, hb.size.width, hb.size.height); _scrollView.contentSize = hb.size; }
-        }
+        // on the external screen, whose own controller keeps it filling that screen
+        [sv.superview setNeedsLayout];
     }
-    else if (_scrollView != nil) {
-        if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != (rot ? 1 : (gHalf && _laptopMode ? 2 : 0))) {
-            gLastStream = bounds; gLastRot = (rot ? 1 : (gHalf && _laptopMode ? 2 : 0));
+    else if (!CGRectEqualToRect(_placedStream, bounds) || _placedTurn != turn
+             || !CGSizeEqualToSize(sv.bounds.size, bounds.size) || !CGSizeEqualToSize(_streamView.bounds.size, bounds.size)) {
+        // Placed again only when its place changed, or when it isn't the size it should be (a new
+        // stream screen's view starts at the storyboard's size; the external screen resized it), so a
+        // zoom in the scroll view isn't undone by every layout pass. The video layer follows the
+        // stream view's bounds in -[StreamView layoutSubviews].
+        _placedStream = bounds; _placedTurn = turn;
+        if (_scrollView != nil) {
             [_scrollView setZoomScale:1.0f animated:NO];
             [self place:_scrollView rect:bounds];
             _streamView.frame = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
             _scrollView.contentSize = bounds.size;
+        } else {
+            [self place:_streamView rect:bounds];
         }
-    }
-    else if (!CGRectEqualToRect(gLastStream, bounds) || gLastRot != (rot ? 1 : (gHalf && _laptopMode ? 2 : 0))) {
-        gLastStream = bounds; gLastRot = (rot ? 1 : (gHalf && _laptopMode ? 2 : 0));
-        [self place:_streamView rect:bounds];
     }
 
 #if !TARGET_OS_TV
@@ -804,6 +890,17 @@ static NSString *TabIcon(NSInteger m) {
     }
     _companionButton.frame = CGRectMake(lockX - 44, self.view.safeAreaInsets.top + 6, 36, 32);
     [self.view bringSubviewToFront:_companionButton];
+    if (_extModeButton == nil) {
+        _extModeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _extModeButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        _extModeButton.layer.cornerRadius = 16;
+        _extModeButton.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+        [_extModeButton addTarget:self action:@selector(toggleExternalDisplayMode) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:_extModeButton];
+        [self updateExtModeButton];
+    }
+    _extModeButton.frame = CGRectMake(lockX - 88, self.view.safeAreaInsets.top + 6, 36, 32);
+    [self.view bringSubviewToFront:_extModeButton];
 
     if (!_laptopMode || _bottomPane == nil) {
         return;
@@ -896,8 +993,8 @@ static NSString *TabIcon(NSInteger m) {
 // there stops short of them
 - (CGRect)paneBarRect:(CGRect)r {
     if (gRot && _laptopMode) return r;   // drawn turned: the bar is along a side, clear of the buttons
-    UIButton *buttons[] = { _companionButton, _lockButton, _laptopButton };
-    for (int i = 0; i < 3; i++) {
+    UIButton *buttons[] = { _extModeButton, _companionButton, _lockButton, _laptopButton };
+    for (int i = 0; i < 4; i++) {
         UIButton *b = buttons[i];
         if (b == nil || b.hidden || !CGRectIntersectsRect(CGRectInset(b.frame, 0, -2), r)) continue;
         r.size.width = MAX(0, MIN(r.size.width, CGRectGetMinX(b.frame) - 6 - r.origin.x));
@@ -907,7 +1004,8 @@ static NSString *TabIcon(NSInteger m) {
 
 // Companion only: the stream stays connected (keys, gamepad and pages still go through it) but the
 // phone doesn't show it. Unfolded, one pane takes the whole screen; half folded, a pane goes on each
-// side of the fold, as when the stream is on an external screen. An external screen keeps showing it.
+// side of the fold, as when the stream is on an external screen. An external screen keeps showing it
+// (the stream itself, or the copy of it when the phone shows the stream too).
 - (BOOL)streamHiddenOnPhone { return _companionOnly && !_extAttached && _laptopMode; }
 - (BOOL)companionFillsPhone { return _companionOnly && !_halfFolded; }
 
@@ -920,11 +1018,10 @@ static NSString *TabIcon(NSInteger m) {
     if (on == _companionOnly) return;
     _companionOnly = on;
     Log(LOG_I, @"Companion only: %@", on ? @"the stream is hidden" : @"the stream is shown");
-    [VideoDecoderRenderer setPresenting:!on];
-    if (!on && _streamMan != nil) LiRequestIdrFrame();   // the stream's layer starts again from a full frame
     _pip.canStartPictureInPictureAutomaticallyFromInline = !on;   // nothing to show in a picture
     [self updateCompanionButton];
     [self updateBottomHalf];
+    [self updatePresenting];   // not while it's on an external screen, which keeps showing it
     [self.view setNeedsLayout];
 }
 
@@ -1342,7 +1439,7 @@ static NSString *TabIcon(NSInteger m) {
 - (void)startSillSession {
     __weak StreamFrameViewController *weakSelf = self;
     _sillSession = [[SillSession alloc] initWithMacName:self.streamConfig.sillMac view:_streamView];
-    _sillSession.mirrorLayer = ^AVSampleBufferDisplayLayer * { return [VideoDecoderRenderer mirrorLayer]; };
+    _sillSession.mirrorLayers = ^NSArray<AVSampleBufferDisplayLayer *> * { return [VideoDecoderRenderer mirrorLayers]; };
     SillInputSetSession(_sillSession);
     [LaptopKeyboardView setMacLabels:YES];
     _sillSession.onStarted = ^{

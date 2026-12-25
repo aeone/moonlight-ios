@@ -2,6 +2,7 @@
 
 #import "InstrumentsView.h"
 #import "SVGIcon.h"
+#import "SceneDelegate.h"
 #import "ControllerSupport.h"
 #import "Controller.h"
 #import "Limelight.h"
@@ -282,6 +283,14 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
     [_rows addObject:[self label:@"The eye button at the top right hides the stream and gives the companion the whole screen; it stays connected, so keys and pages still work. Tap it again to show the stream." size:13 color:dim bold:NO]];
     BOOL hiddenAtStart = [[NSUserDefaults standardUserDefaults] boolForKey:@"CompanionOnlyAtStart"];
     [_rows addObject:[self button:hiddenAtStart ? @"Start with the stream hidden: On" : @"Start with the stream hidden: Off" action:@selector(toggleCompanionOnlyAtStart) tag:0]];
+    [_rows addObject:[self label:@"External screen" size:15 color:fg bold:YES]];
+    BOOL phoneToo = [[NSUserDefaults standardUserDefaults] boolForKey:ExternalDisplayPhoneShowsStreamKey];
+    [_rows addObject:[self label:phoneToo
+        ? @"The phone shows the stream too (with its touch controls), and the external screen shows a copy."
+        : @"The stream moves to the external screen and the phone is the companion: panes where the stream was (the eye button gives one pane the whole phone)."
+                            size:13 color:dim bold:NO]];
+    [_rows addObject:[self button:phoneToo ? @"Make the phone the companion" : @"Show the stream on the phone too" action:@selector(toggleExternalDisplayMode) tag:0]];
+    [_rows addObject:[self label:@"While a screen is connected, the button next to the eye switches between the two." size:12 color:dim bold:NO]];
     [_rows addObject:[self label:@"Deck" size:15 color:fg bold:YES]];
     BOOL edited = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"DeckOverrides"].count > 0;
     [_rows addObject:[self label:edited ? @"Some buttons have been renamed or rebound (pencil on the Deck tab)." : @"Buttons are at their defaults." size:13 color:dim bold:NO]];
@@ -347,6 +356,13 @@ static NSArray<NSDictionary *> *SettingsPages(void) {
 - (void)toggleCompanionOnlyAtStart {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     [d setBool:![d boolForKey:@"CompanionOnlyAtStart"] forKey:@"CompanionOnlyAtStart"];
+    [self rebuild];
+}
+
+- (void)toggleExternalDisplayMode {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setBool:![d boolForKey:ExternalDisplayPhoneShowsStreamKey] forKey:ExternalDisplayPhoneShowsStreamKey];
+    [[NSNotificationCenter defaultCenter] postNotificationName:ExternalDisplayChangedNotification object:nil];
     [self rebuild];
 }
 

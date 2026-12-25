@@ -20,6 +20,7 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
                               int write_seq_header);
 
 static __weak AVSampleBufferDisplayLayer *gMirrorLayer;
+static __weak AVSampleBufferDisplayLayer *gScreenMirrorLayer;
 static BOOL gNotPresenting;     // the stream's layer gets no frames
 static BOOL gWaitForIdr;        // presenting again: skip frames until a full one
 
@@ -41,7 +42,14 @@ static BOOL gWaitForIdr;        // presenting again: skip frames until a full on
 }
 
 + (void)setMirrorLayer:(AVSampleBufferDisplayLayer *)layer { gMirrorLayer = layer; }
-+ (AVSampleBufferDisplayLayer *)mirrorLayer { return gMirrorLayer; }
++ (void)setScreenMirrorLayer:(AVSampleBufferDisplayLayer *)layer { gScreenMirrorLayer = layer; }
++ (NSArray<AVSampleBufferDisplayLayer *> *)mirrorLayers {
+    NSMutableArray *all = [NSMutableArray arrayWithCapacity:2];
+    AVSampleBufferDisplayLayer *a = gMirrorLayer, *b = gScreenMirrorLayer;
+    if (a != nil) [all addObject:a];
+    if (b != nil) [all addObject:b];
+    return all;
+}
 + (void)setPresenting:(BOOL)presenting {
     if (presenting == !gNotPresenting) return;
     gNotPresenting = !presenting;
@@ -83,6 +91,9 @@ static BOOL gWaitForIdr;        // presenting again: skip frames until a full on
         CFRelease(formatDesc);
         formatDesc = nil;
     }
+    // The size above is the view's at this moment; from now on -[StreamView layoutSubviews] keeps the
+    // layer the size of the video area, so make sure it runs once with the view's current bounds
+    [_view setNeedsLayout];
 }
 
 - (id)initWithView:(StreamView*)view callbacks:(id<ConnectionCallbacks>)callbacks useFramePacing:(BOOL)useFramePacing
@@ -637,8 +648,10 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
     // Enqueue the next frame (not while the stream is hidden; after that, from the next full frame)
     if (gWaitForIdr && du->frameType == FRAME_TYPE_IDR) gWaitForIdr = NO;
     if (!gNotPresenting && !gWaitForIdr) [self->displayLayer enqueueSampleBuffer:sampleBuffer];
-    AVSampleBufferDisplayLayer *mirror = gMirrorLayer;
-    if (mirror != nil) {
+    AVSampleBufferDisplayLayer *mirrors[2] = { gMirrorLayer, gScreenMirrorLayer };
+    for (int i = 0; i < 2; i++) {
+        AVSampleBufferDisplayLayer *mirror = mirrors[i];
+        if (mirror == nil) continue;
         if (mirror.status == AVQueuedSampleBufferRenderingStatusFailed) [mirror flush];
         [mirror enqueueSampleBuffer:sampleBuffer];
     }
